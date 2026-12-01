@@ -176,6 +176,24 @@ grafana/0 (unit)  last: blocked "Missing relation: ingress", held 4m12s since 11
 
 The header says what the list is made of: the status at the start of the recording, then each `status-set` the charm called with `--attach unit`, or each status the unit agent reported with `--attach host`. It cannot show a state Juju sets, such as `error`, in a recording made without `--attach host`, and a charm without ops sets none. A `status-set` marked `FAILED` returned an error and did not change the status. Take the span ID in the `HOOK` column to `trace` or `logs --span` for what the hook did when it set the status.
 
+## See what happened before a failure
+
+When a test timed out, or a unit went wrong, the question is what happened in the minutes before. `events`, `status` and `logs` each answer a third of it; `timeline` merges them: hooks, workload status changes and log lines at `WARNING` and above, in time order, with a kind and a unit on each row:
+
+```bash
+juju-lens inspect timeline ./rec --until 11:08:50 --limit 20
+```
+
+```text
+TIME (UTC)    KIND    UNIT       TEXT
+11:08:30.100  hook    grafana/0  update-status (clean, 1.2s)
+11:08:38.250  status  grafana/0  blocked: Missing relation: ingress
+11:08:44.020  log     grafana/0  ERROR ingress relation not ready
+11:08:49.900  hook    grafana/0  update-status (errored, 2.1s)
+```
+
+Each time is one `--since` and `--until` take, so a time copied from a row narrows the next call. `--level info` lists info lines and above too, `--unit` limits it to a unit or application, and `--limit` and `--skip` page through it. The `next:` lines take a hook to `event` and `trace`, the first log line to `logs --around`, and the first status to `status`. Lines of the k8s containers have no level and are not listed; `inspect logs` has them.
+
 ## Compare two hooks or two recordings
 
 `diff` lists the functions whose cost changed the most, per hook. Compare two hooks of a recording, with the span IDs from `events`:

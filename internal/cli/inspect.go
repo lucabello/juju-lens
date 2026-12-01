@@ -41,12 +41,13 @@ go on with. Costs, profiles, traces and memory come from hooks recorded with
   juju-lens inspect memory <recording> <span-id>    memory around a hook, and the code that took it
   juju-lens inspect logs <recording>                log lines, by unit, level, text, time or event
   juju-lens inspect status <recording>              workload status of each unit and application over time, in full
+  juju-lens inspect timeline <recording>            hooks, status changes and warnings in one time order, for what happened before a failure
   juju-lens inspect diff <recording> [<recording>]  which functions cost more or less between hooks or recordings
 
 A recording without an index.db, or with one from an older juju-lens, is
 indexed first.`,
 	}
-	cmd.AddCommand(newInspectEventsCmd(), newInspectEventCmd(), newInspectProfileCmd(), newInspectMemoryCmd(), newInspectTraceCmd(), newInspectLogsCmd(), newInspectSummaryCmd(), newInspectDiffCmd(), newInspectCostsCmd(), newInspectStatusCmd())
+	cmd.AddCommand(newInspectEventsCmd(), newInspectEventCmd(), newInspectProfileCmd(), newInspectMemoryCmd(), newInspectTraceCmd(), newInspectLogsCmd(), newInspectSummaryCmd(), newInspectDiffCmd(), newInspectCostsCmd(), newInspectStatusCmd(), newInspectTimelineCmd())
 	return cmd
 }
 
@@ -846,6 +847,74 @@ it for a unit that is blocked or waiting, which no hook failure points to.`,
 	f.StringVar(&until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
 	f.IntVar(&limit, "limit", 40, "show at most this many changes (0 = all)")
 	f.IntVar(&skip, "skip", 0, "leave out this many changes first")
+	f.BoolVar(&asJSON, "json", false, "print JSON")
+	return cmd
+}
+
+// ----- inspect timeline
+
+func newInspectTimelineCmd() *cobra.Command {
+	var (
+		model  string
+		units  []string
+		level  string
+		since  string
+		until  string
+		limit  int
+		skip   int
+		asJSON bool
+	)
+	cmd := &cobra.Command{
+		Use:   "timeline <recording>",
+		Short: "Hooks, workload status changes and warning logs in one time order",
+		Long: `timeline merges what the events, status and logs commands list into one list
+in time order, to answer what happened before a test timed out or a unit went
+wrong. Each row is a time, a kind, a unit and a text:
+
+  hook    a hook, with how it ended and how long it took
+  status  a workload status a unit or application took (inspect status says
+          more, and which it cannot show)
+  log     a log line at --level or above, WARNING by default
+
+The times print as 11:08:38.123 UTC, which --since and --until take. --level
+sets the lowest log level listed: --level info adds info lines, and the
+levels above it. Lines without a level, those of k8s containers, are not
+listed; inspect logs has them. Rows are cut to one line each; --json has them
+whole.`,
+		Example: `  juju-lens inspect timeline ./rec --unit grafana --until 11:08:38
+  juju-lens inspect timeline ./rec --level info --since 11:08:30 --limit 100`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sf := scopeFlags{units: units, since: since, until: until}
+			sc, err := sf.scope(args[0])
+			if err != nil {
+				return err
+			}
+			src, err := openInspect(args[0], model, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			defer src.Close()
+			p := inspect.Page{Limit: limit, Skip: skip}
+			t, err := inspect.ListTimeline(src, inspect.TimelineQuery{Scope: sc, Page: p, Level: level})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return t.WriteJSON(cmd.OutOrStdout())
+			}
+			t.WriteText(cmd.OutOrStdout(), args[0], p)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&model, "model", "", "the model to read (required if the recording has more than one)")
+	f.StringArrayVar(&units, "unit", nil, "only this unit or application (repeatable)")
+	f.StringVar(&level, "level", "", "list log lines at this level and above: TRACE, DEBUG, INFO, WARNING, ERROR or CRITICAL (WARNING by default)")
+	f.StringVar(&since, "since", "", "RFC3339 or time of day (11:08:38[.000] UTC) lower time bound")
+	f.StringVar(&until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
+	f.IntVar(&limit, "limit", 40, "show at most this many rows (0 = all)")
+	f.IntVar(&skip, "skip", 0, "leave out this many rows first")
 	f.BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }

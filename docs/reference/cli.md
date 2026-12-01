@@ -156,12 +156,13 @@ juju-lens inspect trace <recording> <span-id> [flags]
 juju-lens inspect memory <recording> <span-id> [flags]
 juju-lens inspect logs <recording> [flags]
 juju-lens inspect status <recording> [flags]
+juju-lens inspect timeline <recording> [flags]
 juju-lens inspect diff <recording-a> [<recording-b>] [flags]
 ```
 
 Answers questions about a recording as text, or as JSON with `--json`. Most views end with a command to go on with. Every list, and the `stacks` view, says how many rows it shows out of how many, and how to see more. It reads the recording's index, and builds it first, with a notice on standard error, when the recording has none or has one of a different schema version. It leaves alone an existing index of a recording that a recorder is still writing. It reads a recording directory, not a packed `.tar.gz` or `.tgz` file: given one, it fails and says to extract it with `tar -xzf` first. The text isn't stable; the JSON fields are the ones listed here.
 
-These flags pick events, and are shared by `events`, `costs`, `profile` and `diff`; `summary` and `status` take `--unit`, `--since` and `--until`:
+These flags pick events, and are shared by `events`, `costs`, `profile` and `diff`; `summary`, `status` and `timeline` take `--unit`, `--since` and `--until`:
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -304,6 +305,28 @@ What it shows depends on how the recording was made, and the header says so. It 
 | `--limit` | `40` | Show at most this many changes. `0` shows all. |
 | `--skip` | `0` | Leave out this many changes first. |
 | `--json` | `false` | Print `recording`, `model`, `source` and `caveat` (what the changes come from and cannot show), `total`, `skip` when above 0, `last` and `changes`. A `last` entry has `entity`, `kind` (`unit` or `app`) and, when it took a status, `status`, `message`, `since` and `held_ms`. A change has `ts`, `entity`, `kind`, `status`, `source` (`bootstrap`, `status-set` or `rpc`) and, when set, `message`, `failed` with `rc`, `span_id`, and `hook_span_id`, the hook it was set in, which `trace` takes. Changes are ordered by entity (an application before its units), then by time. |
+
+### `inspect timeline`
+
+Lists what happened, hooks, workload status changes and log lines, in one list in time order, for the question of what happened before a test timed out or a unit went wrong. It is built from the same data as `events`, `status` and `logs`, and a row says what those say. A row has a time, a kind, a unit and a text:
+
+| Kind | Text |
+|---|---|
+| `hook` | The event, how it ended (`clean`, `errored`, `retried`, ...) and how long it took, at the time the hook started. |
+| `status` | A workload status the unit or application took, with its message; `FAILED` for a `status-set` Juju did not take. The unit column of an application's status is the application. What a recording holds of these is as for [`inspect status`](#inspect-status). |
+| `log` | The level and the line of a log line at `--level` or above. The unit column is the unit, or the entity, such as `machine-0`, of a line that has no unit. |
+
+Times print as `HH:MM:SS.mmm` in UTC, which `--since` and `--until` take, so a time copied from a row bounds the next call. Log lines are those at `WARNING` and above unless `--level` says otherwise. Lines without a level, which those of the k8s containers are, are not listed; `inspect logs` has them. Rows are cut at 200 characters in the text, and whole in `--json`. The list says how many rows it shows of how many, and how many hooks, status changes and log lines there are in all. The `next:` lines name `inspect event` and `inspect trace` for the first hook (or, for `trace`, the hook that set the first status, when there is one), `inspect logs --around` the time of the first log line, and `inspect status --unit` for the first status row.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--model` | the only model | The model to read. Required when the recording has more than one. |
+| `--unit` | all | Only this unit or application. Repeatable. |
+| `--since`, `--until` | none | Time bounds, as for `events`: RFC 3339 or a time of day. |
+| `--level` | `WARNING` | The lowest log level listed, and the levels above it: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. `--level info` adds the info lines. A single level, not a list as for `logs`. |
+| `--limit` | `40` | Show at most this many rows. `0` shows all. |
+| `--skip` | `0` | Leave out this many rows first. |
+| `--json` | `false` | Print `recording`, `model`, `level` (the lowest log level listed), `total`, `skip` when above 0, `counts` (`hooks`, `status_changes`, `log_lines`: the rows of each kind the query matched in all, not only on the page) and `rows`. A row has `ts`, `kind` (`hook`, `status` or `log`), `text` and, when set, `unit`, `level` (of a log line) and `span_id`: the hook for a `hook` row, the hook that set the status for a `status` row, and the span the index tied a log line to. |
 
 ### `inspect diff`
 

@@ -1403,3 +1403,192 @@ func TestInspectSummaryUnitStatus(t *testing.T) {
 		t.Errorf("ghost/0: %+v, want no status fields:\n%s", u, out)
 	}
 }
+
+// timelineRecording is the ops recording with what it lacks of the other two
+// kinds of row: a status-set under the errored update-status hook of
+// otelcol/1, and log lines of three levels from two units, one without a
+// level.
+func timelineRecording(t *testing.T) (dir string, hook inspect.EventRow) {
+	t.Helper()
+	dir = opsRecording(t)
+	src, err := query.OpenSource(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := inspect.ListEvents(src, inspect.EventsQuery{Scope: inspect.Scope{Units: []string{"otelcol/1"}, Fail: []string{"errored"}}})
+	if err != nil || len(list.Events) != 1 {
+		t.Fatalf("the errored hook of otelcol/1: %v, %+v", err, list.Events)
+	}
+	hook = list.Events[0]
+	ev, ok := src.Event(hook.SpanID)
+	if !ok || len(ev.OpsSpans) == 0 {
+		t.Fatalf("event %s has no ops spans", hook.SpanID)
+	}
+	root := ev.OpsSpans[0]
+	src.Close()
+
+	// The start the times of day are resolved against.
+	m, err := recording.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Started = hook.TS.Truncate(time.Second)
+	if err := m.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	db, err := index.Open(recording.NewLayout(dir).IndexDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	at := hook.TS.Add(time.Second)
+	if err := db.InsertSpan(recording.SpanRow{
+		TraceID: "aa", SpanID: "5e7", ParentSpanID: root, Name: "status-set", Service: recording.ServiceOps, Model: "default",
+		App: "otelcol", Unit: "otelcol/1", Start: at, End: at.Add(5 * time.Millisecond),
+		Attrs: map[string]string{"kind": recording.OpsTool, "status": "blocked", "message": "no endpoint to send to", "rc": "0"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []struct {
+		after       time.Duration
+		unit, level string
+		msg, source string
+	}{
+		{2, "otelcol/1", "WARNING", "exporter failed", "debug-log"},
+		{3, "otelcol/0", "ERROR", "queue full\nsecond line", "debug-log"},
+		{4, "otelcol/1", "INFO", "routine chatter", "debug-log"},
+		{5, "otelcol/0", "", "container started", "k8s"},
+	} {
+		if err := db.InsertLog(recording.LogRecord{
+			Model: "default", Ts: hook.TS.Add(l.after * time.Second), Entity: "unit-" + strings.ReplaceAll(l.unit, "/", "-"),
+			Unit: l.unit, Level: l.level, Message: l.msg, Source: l.source,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, hook
+}
+
+// timeline answers what happened before a failure from one list: hooks,
+// status changes and warning-and-above log lines interleaved by time, each
+// with its kind and unit, bounded like the other lists, with --level widening
+// the log lines, and with the times it prints accepted by --since and --until.
+func TestInspectTimeline(t *testing.T) {
+	dir, hook := timelineRecording(t)
+	timeline := func(args ...string) inspect.Timeline {
+		t.Helper()
+		out, _, err := runInspect(t, append([]string{"timeline", dir, "--json", "--limit", "0"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tl inspect.Timeline
+		if err := json.Unmarshal([]byte(out), &tl); err != nil {
+			t.Fatal(err)
+		}
+		return tl
+	}
+	summary := func(tl inspect.Timeline) []string {
+		var out []string
+		for _, r := range tl.Rows {
+			out = append(out, r.Kind+" "+r.Unit)
+		}
+		return out
+	}
+
+	tl := timeline()
+	if tl.Level != "WARNING" || tl.Counts != (inspect.TimelineCounts{Hooks: 6, Status: 4, Logs: 2}) || tl.Total != 12 {
+		t.Errorf("default timeline: level %s, counts %+v, total %d", tl.Level, tl.Counts, tl.Total)
+	}
+	for i := 1; i < len(tl.Rows); i++ {
+		if tl.Rows[i].TS.Before(tl.Rows[i-1].TS) {
+			t.Errorf("rows %d and %d are out of order: %v, %v", i-1, i, tl.Rows[i-1].TS, tl.Rows[i].TS)
+		}
+	}
+	// From the errored hook on: the hook, the status its charm set, then the
+	// two warning-and-above lines; the info line and the line without a level
+	// are not in it.
+	from := timeline("--since", hook.TS.UTC().Format("15:04:05.000"), "--until", hook.TS.Add(9*time.Second).UTC().Format("15:04:05.000"))
+	want := "hook otelcol/1,status otelcol/1,log otelcol/1,log otelcol/0"
+	if got := strings.Join(summary(from), ","); got != want {
+		t.Errorf("rows from the errored hook: %s, want %s", got, want)
+	}
+	if r := from.Rows[0]; r.Text != "update-status (errored, 2.1s)" || r.SpanID != hook.SpanID {
+		t.Errorf("hook row: %+v", r)
+	}
+	if r := from.Rows[1]; r.Text != "blocked: no endpoint to send to" || r.SpanID != hook.SpanID {
+		t.Errorf("status row: %+v, want the status and the hook it was set in", r)
+	}
+	if r := from.Rows[3]; r.Level != "ERROR" || r.Text != "queue full\nsecond line" {
+		t.Errorf("log row: %+v", r)
+	}
+
+	// --level widens the log lines; the unit scope picks the application's
+	// rows too.
+	if wide := timeline("--level", "info"); wide.Counts.Logs != 3 || wide.Total != 13 {
+		t.Errorf("--level info: %+v, want 3 log lines", wide.Counts)
+	}
+	if narrow := timeline("--level", "error"); narrow.Counts.Logs != 1 {
+		t.Errorf("--level error: %+v, want 1 log line", narrow.Counts)
+	}
+	one := timeline("--unit", "otelcol/1", "--level", "debug")
+	for _, r := range one.Rows {
+		if r.Unit != "otelcol/1" && r.Unit != "otelcol" {
+			t.Errorf("--unit otelcol/1 returned %+v", r)
+		}
+	}
+	if one.Counts.Logs != 2 {
+		t.Errorf("--unit otelcol/1 --level debug: %+v, want its warning and info lines", one.Counts)
+	}
+	if _, _, err := runInspect(t, "timeline", dir, "--level", "loud"); err == nil || !strings.Contains(err.Error(), "unknown --level") {
+		t.Errorf("--level loud: %v", err)
+	}
+
+	// The time printed in a row is accepted by --since and --until.
+	row := from.Rows[2]
+	at := row.TS.UTC().Format("15:04:05.000")
+	exact := timeline("--since", at, "--until", at)
+	if got := strings.Join(summary(exact), ","); got != "log otelcol/1" {
+		t.Errorf("--since/--until %s: %s", at, got)
+	}
+
+	// Text: a table with kind and unit, the bound and what it left out, and
+	// commands into each kind that work as pasted.
+	text, _, err := runInspect(t, "timeline", dir, "--since", hook.TS.UTC().Format("15:04:05.000"), "--limit", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		"TIME (UTC)    KIND    UNIT       TEXT",
+		"hook    otelcol/1  update-status (errored, 2.1s)",
+		"status  otelcol/1  blocked: no endpoint to send to",
+		"log     otelcol/1  WARNING exporter failed",
+		"showing 1-3 of 5 timeline rows; --skip 3 for more",
+		"in all: 2 hooks, 1 status changes, 2 log lines",
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("text lacks %q:\n%s", w, text)
+		}
+	}
+	next := nextLines(text)
+	if len(next) != 4 {
+		t.Fatalf("next lines: %q", next)
+	}
+	for i, prefix := range []string{"inspect event", "inspect trace", "inspect logs", "inspect status"} {
+		if !strings.Contains(next[i], prefix) {
+			t.Errorf("next line %d: %q, want %s", i, next[i], prefix)
+		}
+		args := strings.Fields(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(next[i], "next:")), "juju-lens inspect"))
+		if _, _, err := runInspect(t, args...); err != nil {
+			t.Errorf("%q: %v", next[i], err)
+		}
+	}
+	if !strings.Contains(next[1], hook.SpanID) {
+		t.Errorf("trace next line %q, want the hook that set the status, %s", next[1], hook.SpanID)
+	}
+	if rest, _, err := runInspect(t, "timeline", dir, "--limit", "3", "--skip", "10"); err != nil || !strings.Contains(rest, "showing 11-12 of 12 timeline rows") {
+		t.Errorf("--skip 10: %v\n%s", err, rest)
+	}
+	if none, _, err := runInspect(t, "timeline", dir, "--unit", "nosuch"); err != nil || !strings.Contains(none, "no timeline rows match") {
+		t.Errorf("--unit nosuch: %v\n%s", err, none)
+	}
+}
