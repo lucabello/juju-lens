@@ -158,7 +158,7 @@ juju-lens inspect logs <recording> [flags]
 juju-lens inspect diff <recording-a> [<recording-b>] [flags]
 ```
 
-Answers questions about a recording as text, or as JSON with `--json`. Most views end with a command to go on with. Every list, and the `stacks` view, says how many rows it shows out of how many, and how to see more. It reads the recording's index, and builds it first, with a notice on standard error, when the recording has none or has one of a different schema version. It leaves alone an existing index of a recording that a recorder is still writing. The text isn't stable; the JSON fields are the ones listed here.
+Answers questions about a recording as text, or as JSON with `--json`. Most views end with a command to go on with. Every list, and the `stacks` view, says how many rows it shows out of how many, and how to see more. It reads the recording's index, and builds it first, with a notice on standard error, when the recording has none or has one of a different schema version. It leaves alone an existing index of a recording that a recorder is still writing. It reads a recording directory, not a packed `.tar.gz` or `.tgz` file: given one, it fails and says to extract it with `tar -xzf` first. The text isn't stable; the JSON fields are the ones listed here.
 
 These flags pick events, and are shared by `events`, `costs`, `profile` and `diff`; `summary` takes `--unit`, `--since` and `--until`:
 

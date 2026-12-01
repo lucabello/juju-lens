@@ -327,6 +327,28 @@ func TestInspectExplainsAnUnwritableRecording(t *testing.T) {
 	}
 }
 
+// A packed recording is not read in place; the error says how to unpack it,
+// and other paths that are not recordings keep the plain message.
+func TestInspectHintsAtTarForAPackedRecording(t *testing.T) {
+	tmp := t.TempDir()
+	for _, name := range []string{"rec.tar.gz", "rec.tgz"} {
+		path := filepath.Join(tmp, name)
+		if err := os.WriteFile(path, []byte("not read"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := runInspect(t, "summary", path)
+		if err == nil || !strings.Contains(err.Error(), "tar -xzf "+name) {
+			t.Errorf("%s: want the tar -xzf hint, got %v", name, err)
+		}
+	}
+	for _, path := range []string{tmp, filepath.Join(tmp, "missing.tar.gz")} {
+		_, _, err := runInspect(t, "summary", path)
+		if err == nil || !strings.Contains(err.Error(), "is this a juju-lens recording") || strings.Contains(err.Error(), "tar -xzf") {
+			t.Errorf("%s: want the plain message, got %v", path, err)
+		}
+	}
+}
+
 // fixtureRecording copies a lab recording of the tap's records, which has no
 // manifest, and gives it one.
 func fixtureRecording(t *testing.T, name string) string {

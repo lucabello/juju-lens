@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/lucabello/juju-lens/internal/index"
@@ -102,10 +104,23 @@ func openInspect(dir, model string, notice io.Writer) (*query.Source, error) {
 	return query.OpenSource(dir, model)
 }
 
+// isPackedRecording reports whether path is a file `juju-lens export` could
+// have written, which inspect and view don't read in place.
+func isPackedRecording(path string) bool {
+	if !strings.HasSuffix(path, ".tar.gz") && !strings.HasSuffix(path, ".tgz") {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // ensureIndex builds the index of the recording at dir when it has none or
 // has one of an older schema, which the other commands would stumble over. A
 // recording a recorder is writing keeps the index the recorder maintains.
 func ensureIndex(dir string, notice io.Writer) error {
+	if isPackedRecording(dir) {
+		return fmt.Errorf("%q is a packed recording; extract it with `tar -xzf %s` and run this on the directory it makes", dir, filepath.Base(dir))
+	}
 	layout := recording.NewLayout(dir)
 	ok, err := layout.Exists()
 	if err != nil {
