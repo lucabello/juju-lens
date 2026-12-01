@@ -25,3 +25,6 @@ go.work.sum
 
 # Probe binaries embedded into juju-lens by `just build` / `just dist`
 /internal/probebin/linux_*
+
+# Local planning (backlog.md tasks, design docs)
+/backlog/
