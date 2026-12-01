@@ -132,7 +132,11 @@ func (s *Summary) WriteText(w io.Writer) {
 	if s.scope != "" {
 		fmt.Fprintf(w, "scope:%s\n", s.scope)
 	}
-	fmt.Fprintf(w, "%d %s, %d log lines; ended: %s\n", s.Events, plural(s.Events, "event", "events"), s.LogLines, outcomeWords(s.Outcomes))
+	fmt.Fprintf(w, "%d %s, %d log lines", s.Events, plural(s.Events, "event", "events"), s.LogLines)
+	if s.Events > 0 {
+		fmt.Fprintf(w, "; ended: %s", outcomeWords(s.Outcomes))
+	}
+	fmt.Fprintln(w)
 
 	notActive := false // a unit's last status is not active: status says why
 	if len(s.Units) > 0 {

@@ -834,7 +834,7 @@ func TestInspectFoldedStacks(t *testing.T) {
 func TestInspectEmptyScopes(t *testing.T) {
 	dir := opsRecording(t)
 	out, _, err := runInspect(t, "summary", dir, "--unit", "nosuch")
-	if err != nil || !strings.Contains(out, "scope: --unit nosuch") || !strings.Contains(out, "0 events,") || !strings.Contains(out, "events "+dir+" --unit nosuch --fail problem") {
+	if err != nil || !strings.Contains(out, "scope: --unit nosuch") || !strings.Contains(out, "0 events, 0 log lines\n") || strings.Contains(out, "ended:") || !strings.Contains(out, "events "+dir+" --unit nosuch --fail problem") {
 		t.Errorf("summary of nothing: %v\n%s", err, out)
 	}
 	jout, _, err := runInspect(t, "costs", dir, "--unit", "nosuch", "--json")
