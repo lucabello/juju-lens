@@ -113,6 +113,9 @@ func parseWhen(flag, v, rec string, end bool) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, fmt.Errorf("--%s: %q: want RFC3339 (2026-10-22T11:08:38Z) or a time of day as printed in listings, 11:08:38[.000] UTC", flag, v)
 	}
+	if isPackedRecording(rec) {
+		return time.Time{}, errPacked(rec)
+	}
 	m, err := recording.Load(rec)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("--%s: %q is a time of day, which needs the recording's start date: %w", flag, v, err)
@@ -154,12 +157,17 @@ func isPackedRecording(path string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
+// errPacked says how to unpack the packed recording at path.
+func errPacked(path string) error {
+	return fmt.Errorf("%q is a packed recording; extract it with `tar -xzf %s` and run this on the directory it makes", path, filepath.Base(path))
+}
+
 // ensureIndex builds the index of the recording at dir when it has none or
 // has one of an older schema, which the other commands would stumble over. A
 // recording a recorder is writing keeps the index the recorder maintains.
 func ensureIndex(dir string, notice io.Writer) error {
 	if isPackedRecording(dir) {
-		return fmt.Errorf("%q is a packed recording; extract it with `tar -xzf %s` and run this on the directory it makes", dir, filepath.Base(dir))
+		return errPacked(dir)
 	}
 	layout := recording.NewLayout(dir)
 	ok, err := layout.Exists()

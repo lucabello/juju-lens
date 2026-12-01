@@ -342,6 +342,19 @@ func TestInspectHintsAtTarForAPackedRecording(t *testing.T) {
 			t.Errorf("%s: want the tar -xzf hint, got %v", name, err)
 		}
 	}
+	// A time of day needs the manifest of the recording, which a packed one
+	// has none to read; the hint wins over the manifest error.
+	packed := filepath.Join(tmp, "rec.tar.gz")
+	for _, args := range [][]string{
+		{"events", packed, "--since", "11:08:38"},
+		{"status", packed, "--until", "11:08:38"},
+		{"logs", packed, "--around", "11:08:38"},
+	} {
+		_, _, err := runInspect(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "tar -xzf rec.tar.gz") || strings.Contains(err.Error(), "needs the recording's start date") {
+			t.Errorf("%v: want the tar -xzf hint, got %v", args, err)
+		}
+	}
 	for _, path := range []string{tmp, filepath.Join(tmp, "missing.tar.gz")} {
 		_, _, err := runInspect(t, "summary", path)
 		if err == nil || !strings.Contains(err.Error(), "is this a juju-lens recording") || strings.Contains(err.Error(), "tar -xzf") {
