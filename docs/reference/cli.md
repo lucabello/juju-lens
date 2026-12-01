@@ -314,19 +314,19 @@ Lists what happened, hooks, workload status changes and log lines, in one list i
 |---|---|
 | `hook` | The event, how it ended (`clean`, `errored`, `retried`, ...) and how long it took, at the time the hook started. |
 | `status` | A workload status the unit or application took, with its message; `FAILED` for a `status-set` Juju did not take. The unit column of an application's status is the application. What a recording holds of these is as for [`inspect status`](#inspect-status). |
-| `log` | The level and the line of a log line at `--level` or above. The unit column is the unit, or the entity, such as `machine-0`, of a line that has no unit. |
+| `log` | The level and the line of a log line at one of the `--level` levels. The unit column is the unit, or the entity, such as `machine-0`, of a line that has no unit. |
 
-Times print as `HH:MM:SS.mmm` in UTC, which `--since` and `--until` take, so a time copied from a row bounds the next call. Log lines are those at `WARNING` and above unless `--level` says otherwise. Lines without a level, which those of the k8s containers are, are not listed; `inspect logs` has them. Rows are cut at 200 characters in the text, and whole in `--json`. The list says how many rows it shows of how many, and how many hooks, status changes and log lines there are in all. The `next:` lines name `inspect event` and `inspect trace` for the first hook (or, for `trace`, the hook that set the first status, when there is one), `inspect logs --around` the time of the first log line, and `inspect status --unit` for the first status row.
+Times print as `HH:MM:SS.mmm` in UTC, which `--since` and `--until` take, so a time copied from a row bounds the next call. Log lines are those at `WARNING`, `ERROR` and `CRITICAL` unless `--level` says otherwise. Lines without a level, which those of the k8s containers are, are not listed; `inspect logs` has them. Rows are cut at 200 characters in the text, and whole in `--json`. The list says how many rows it shows of how many, and how many hooks, status changes and log lines there are in all. The `next:` lines name `inspect event` and `inspect trace` for the first hook (or, for `trace`, the hook that set the first status, when there is one), `inspect logs --around` the time of the first log line, and `inspect status --unit` for the first status row.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--model` | the only model | The model to read. Required when the recording has more than one. |
 | `--unit` | all | Only this unit or application. Repeatable. |
 | `--since`, `--until` | none | Time bounds, as for `events`: RFC 3339 or a time of day. |
-| `--level` | `WARNING` | The lowest log level listed, and the levels above it: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. `--level info` adds the info lines. A single level, not a list as for `logs`. |
+| `--level` | `WARNING,ERROR,CRITICAL` | Only these log levels, comma-separated or repeated, as for `logs`: `trace`, `debug`, `info`, `warning`, `error` or `critical`. Ignores case. `--level info,warning` lists those two and no others. |
 | `--limit` | `40` | Show at most this many rows. `0` shows all. |
 | `--skip` | `0` | Leave out this many rows first. |
-| `--json` | `false` | Print `recording`, `model`, `level` (the lowest log level listed), `total`, `skip` when above 0, `counts` (`hooks`, `status_changes`, `log_lines`: the rows of each kind the query matched in all, not only on the page) and `rows`. A row has `ts`, `kind` (`hook`, `status` or `log`), `text` and, when set, `unit`, `level` (of a log line) and `span_id`: the hook for a `hook` row, the hook that set the status for a `status` row, and the span the index tied a log line to. |
+| `--json` | `false` | Print `recording`, `model`, `levels` (the log levels listed), `total`, `skip` when above 0, `counts` (`hooks`, `status_changes`, `log_lines`: the rows of each kind the query matched in all, not only on the page) and `rows`. A row has `ts`, `kind` (`hook`, `status` or `log`), `text` and, when set, `unit`, `level` (of a log line) and `span_id`: the hook for a `hook` row, the hook that set the status for a `status` row, and the span the index tied a log line to. |
 
 ### `inspect diff`
 

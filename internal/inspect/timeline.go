@@ -19,9 +19,9 @@ const (
 	TimelineLog    = "log"
 )
 
-// DefaultTimelineLevel is the lowest log level a timeline lists unless it is
-// asked for another.
-const DefaultTimelineLevel = "WARNING"
+// DefaultTimelineLevels are the log levels a timeline lists unless it is asked
+// for others.
+var DefaultTimelineLevels = []string{"WARNING", "ERROR", "CRITICAL"}
 
 // timelineWidth is how many characters of a row's text the text output shows.
 const timelineWidth = 200
@@ -32,11 +32,11 @@ const timelineWidth = 200
 type TimelineQuery struct {
 	Scope
 	Page
-	// Level is the lowest log level listed, and every level above it too:
-	// DEBUG lists debug, info, warning, error and critical. Empty is
-	// DefaultTimelineLevel. Lines without a level (those of k8s containers)
-	// are never listed: inspect logs has them.
-	Level string
+	// Levels are the log levels listed, and only those, as for inspect logs;
+	// case doesn't matter. Empty is DefaultTimelineLevels. Lines without a
+	// level (those of k8s containers) are never listed: inspect logs has them
+	// when it is not given levels.
+	Levels []string
 }
 
 // TimelineRow is one thing that happened.
@@ -63,7 +63,7 @@ type TimelineCounts struct {
 type Timeline struct {
 	Recording string         `json:"recording"`
 	Model     string         `json:"model"`
-	Level     string         `json:"level"` // the lowest log level listed
+	Levels    []string       `json:"levels"` // the log levels listed
 	Total     int            `json:"total"`
 	Skip      int            `json:"skip,omitempty"`
 	Counts    TimelineCounts `json:"counts"`
@@ -76,18 +76,17 @@ type Timeline struct {
 // ListTimeline runs q against src, on top of the events, status and logs
 // queries, so that a row says what those commands say.
 func ListTimeline(src *query.Source, q TimelineQuery) (Timeline, error) {
-	level := strings.ToUpper(q.Level)
-	if level == "" {
-		level = DefaultTimelineLevel
+	if err := checkLevels(q.Levels); err != nil {
+		return Timeline{}, err
 	}
-	from := -1
-	for i, l := range logLevels {
-		if l == level {
-			from = i
+	levels := DefaultTimelineLevels
+	if len(q.Levels) > 0 {
+		levels = nil
+		for _, l := range logLevels {
+			if containsEq(l, q.Levels) {
+				levels = append(levels, l)
+			}
 		}
-	}
-	if from < 0 {
-		return Timeline{}, fmt.Errorf("unknown --level %q (want one of %s)", q.Level, strings.Join(logLevels, ", "))
 	}
 	sc := Scope{Units: q.Units, Since: q.Since, Until: q.Until}
 	events, err := sc.Events(src)
@@ -98,13 +97,13 @@ func ListTimeline(src *query.Source, q TimelineQuery) (Timeline, error) {
 	if err != nil {
 		return Timeline{}, err
 	}
-	logs, err := ListLogs(src, LogsQuery{Units: q.Units, Levels: logLevels[from:], Since: q.Since, Until: q.Until})
+	logs, err := ListLogs(src, LogsQuery{Units: q.Units, Levels: levels, Since: q.Since, Until: q.Until})
 	if err != nil {
 		return Timeline{}, err
 	}
 
 	t := Timeline{
-		Recording: src.Recording.Dir, Model: src.Model.Name, Level: level,
+		Recording: src.Recording.Dir, Model: src.Model.Name, Levels: levels,
 		Counts: TimelineCounts{Hooks: len(events), Status: len(status.Changes), Logs: len(logs.Logs)},
 		Rows:   []TimelineRow{}, modelFlag: src.ModelFlag(), scope: sc.flags(),
 	}
@@ -147,7 +146,7 @@ func ListTimeline(src *query.Source, q TimelineQuery) (Timeline, error) {
 // WriteText prints the rows as a table, how much of the timeline that is, and
 // the commands to go on with.
 func (t Timeline) WriteText(w io.Writer, rec string, p Page) {
-	fmt.Fprintf(w, "timeline of %s, model %s\nshows: hooks, workload status changes, and log lines at %s and above\n", rec, t.Model, t.Level)
+	fmt.Fprintf(w, "timeline of %s, model %s\nshows: hooks, workload status changes, and log lines at %s\n", rec, t.Model, strings.Join(t.Levels, ", "))
 	if t.scope != "" {
 		fmt.Fprintf(w, "scope:%s\n", t.scope)
 	}

@@ -178,7 +178,7 @@ The header says what the list is made of: the status at the start of the recordi
 
 ## See what happened before a failure
 
-When a test timed out, or a unit went wrong, the question is what happened in the minutes before. `events`, `status` and `logs` each answer a third of it; `timeline` merges them: hooks, workload status changes and log lines at `WARNING` and above, in time order, with a kind and a unit on each row:
+When a test timed out, or a unit went wrong, the question is what happened in the minutes before. `events`, `status` and `logs` each answer a third of it; `timeline` merges them: hooks, workload status changes and log lines at `WARNING`, `ERROR` and `CRITICAL`, in time order, with a kind and a unit on each row:
 
 ```bash
 juju-lens inspect timeline ./rec --until 11:08:50 --limit 20
@@ -192,7 +192,7 @@ TIME (UTC)    KIND    UNIT       TEXT
 11:08:49.900  hook    grafana/0  update-status (errored, 2.1s)
 ```
 
-Each time is one `--since` and `--until` take, so a time copied from a row narrows the next call. `--level info` lists info lines and above too, `--unit` limits it to a unit or application, and `--limit` and `--skip` page through it. The `next:` lines take a hook to `event` and `trace`, the first log line to `logs --around`, and the first status to `status`. Lines of the k8s containers have no level and are not listed; `inspect logs` has them.
+Each time is one `--since` and `--until` take, so a time copied from a row narrows the next call. `--level info,warning,error,critical` lists info lines too (`--level` is a set of levels, as for `logs`), `--unit` limits it to a unit or application, and `--limit` and `--skip` page through it. The `next:` lines take a hook to `event` and `trace`, the first log line to `logs --around`, and the first status to `status`. Lines of the k8s containers have no level and are not listed; `inspect logs` has them.
 
 ## Compare two hooks or two recordings
 

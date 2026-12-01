@@ -857,7 +857,7 @@ func newInspectTimelineCmd() *cobra.Command {
 	var (
 		model  string
 		units  []string
-		level  string
+		levels []string
 		since  string
 		until  string
 		limit  int
@@ -874,15 +874,15 @@ wrong. Each row is a time, a kind, a unit and a text:
   hook    a hook, with how it ended and how long it took
   status  a workload status a unit or application took (inspect status says
           more, and which it cannot show)
-  log     a log line at --level or above, WARNING by default
+  log     a log line at a --level, WARNING, ERROR and CRITICAL by default
 
 The times print as 11:08:38.123 UTC, which --since and --until take. --level
-sets the lowest log level listed: --level info adds info lines, and the
-levels above it. Lines without a level, those of k8s containers, are not
+sets the log levels listed, as for logs: --level info,warning lists those two
+and no others. Lines without a level, those of k8s containers, are not
 listed; inspect logs has them. Rows are cut to one line each; --json has them
 whole.`,
 		Example: `  juju-lens inspect timeline ./rec --unit grafana --until 11:08:38
-  juju-lens inspect timeline ./rec --level info --since 11:08:30 --limit 100`,
+  juju-lens inspect timeline ./rec --level info,warning --since 11:08:30 --limit 100`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sf := scopeFlags{units: units, since: since, until: until}
@@ -896,7 +896,7 @@ whole.`,
 			}
 			defer src.Close()
 			p := inspect.Page{Limit: limit, Skip: skip}
-			t, err := inspect.ListTimeline(src, inspect.TimelineQuery{Scope: sc, Page: p, Level: level})
+			t, err := inspect.ListTimeline(src, inspect.TimelineQuery{Scope: sc, Page: p, Levels: levels})
 			if err != nil {
 				return err
 			}
@@ -910,7 +910,7 @@ whole.`,
 	f := cmd.Flags()
 	f.StringVar(&model, "model", "", "the model to read (required if the recording has more than one)")
 	f.StringArrayVar(&units, "unit", nil, "only this unit or application (repeatable)")
-	f.StringVar(&level, "level", "", "list log lines at this level and above: TRACE, DEBUG, INFO, WARNING, ERROR or CRITICAL (WARNING by default)")
+	f.StringSliceVar(&levels, "level", nil, "only log lines at these levels, such as info,warning (DEBUG, INFO, WARNING, ERROR, ...; WARNING,ERROR,CRITICAL by default)")
 	f.StringVar(&since, "since", "", "RFC3339 or time of day (11:08:38[.000] UTC) lower time bound")
 	f.StringVar(&until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
 	f.IntVar(&limit, "limit", 40, "show at most this many rows (0 = all)")

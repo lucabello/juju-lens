@@ -1496,9 +1496,10 @@ func TestInspectTimeline(t *testing.T) {
 	}
 
 	tl := timeline()
-	if tl.Level != "WARNING" || tl.Counts != (inspect.TimelineCounts{Hooks: 6, Status: 4, Logs: 2}) || tl.Total != 12 {
-		t.Errorf("default timeline: level %s, counts %+v, total %d", tl.Level, tl.Counts, tl.Total)
+	if got := strings.Join(tl.Levels, ","); got != "WARNING,ERROR,CRITICAL" || tl.Counts != (inspect.TimelineCounts{Hooks: 6, Status: 4, Logs: 2}) || tl.Total != 12 {
+		t.Errorf("default timeline: levels %s, counts %+v, total %d", got, tl.Counts, tl.Total)
 	}
+
 	for i := 1; i < len(tl.Rows); i++ {
 		if tl.Rows[i].TS.Before(tl.Rows[i-1].TS) {
 			t.Errorf("rows %d and %d are out of order: %v, %v", i-1, i, tl.Rows[i-1].TS, tl.Rows[i].TS)
@@ -1522,15 +1523,18 @@ func TestInspectTimeline(t *testing.T) {
 		t.Errorf("log row: %+v", r)
 	}
 
-	// --level widens the log lines; the unit scope picks the application's
-	// rows too.
-	if wide := timeline("--level", "info"); wide.Counts.Logs != 3 || wide.Total != 13 {
-		t.Errorf("--level info: %+v, want 3 log lines", wide.Counts)
+	// --level is a set of levels, as for logs: only those are listed, not
+	// the levels above them. The unit scope picks the application's rows too.
+	if info := timeline("--level", "info"); info.Counts.Logs != 1 || info.Total != 11 || strings.Join(info.Levels, ",") != "INFO" {
+		t.Errorf("--level info: %+v, levels %v, want only the info line", info.Counts, info.Levels)
+	}
+	if wide := timeline("--level", "info", "--level", "WARNING"); wide.Counts.Logs != 2 || wide.Total != 12 || strings.Join(wide.Levels, ",") != "INFO,WARNING" {
+		t.Errorf("--level info --level WARNING: %+v, levels %v, want 2 log lines", wide.Counts, wide.Levels)
 	}
 	if narrow := timeline("--level", "error"); narrow.Counts.Logs != 1 {
 		t.Errorf("--level error: %+v, want 1 log line", narrow.Counts)
 	}
-	one := timeline("--unit", "otelcol/1", "--level", "debug")
+	one := timeline("--unit", "otelcol/1", "--level", "info,warning,debug")
 	for _, r := range one.Rows {
 		if r.Unit != "otelcol/1" && r.Unit != "otelcol" {
 			t.Errorf("--unit otelcol/1 returned %+v", r)
@@ -1564,6 +1568,7 @@ func TestInspectTimeline(t *testing.T) {
 		"log     otelcol/1  WARNING exporter failed",
 		"showing 1-3 of 5 timeline rows; --skip 3 for more",
 		"in all: 2 hooks, 1 status changes, 2 log lines",
+		"shows: hooks, workload status changes, and log lines at WARNING, ERROR, CRITICAL",
 	} {
 		if !strings.Contains(text, w) {
 			t.Errorf("text lacks %q:\n%s", w, text)
