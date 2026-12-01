@@ -822,6 +822,34 @@ type SnapshotRow struct {
 	Origin string // 'rpc' | 'bootstrap' (M8) — lets a caller tell an explicit
 	// status-setter snapshot from the ground-truth value seeded at recording
 	// start from `juju status`.
+	SpanID string // the span that produced it; empty for a bootstrap snapshot
+}
+
+// SnapshotsOfKind returns every snapshot of the kind in a model, oldest
+// first: the whole history of a scope, where LatestPerScope returns its end.
+func (d *DB) SnapshotsOfKind(modelID int64, kind string) ([]SnapshotRow, error) {
+	rows, err := d.sql.Query(
+		`SELECT scope, body_json, ts, origin, COALESCE(producing_span_id, '') FROM snapshots
+		  WHERE model_id = ? AND kind = ? ORDER BY ts, id`,
+		modelID, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SnapshotRow
+	for rows.Next() {
+		var (
+			r    SnapshotRow
+			nano int64
+		)
+		if err := rows.Scan(&r.Scope, &r.Body, &nano, &r.Origin, &r.SpanID); err != nil {
+			return nil, err
+		}
+		r.Ts = time.Unix(0, nano).UTC()
+		r.Kind = kind
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // LatestPerScope returns the most recent snapshot per scope for the given

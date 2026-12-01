@@ -156,6 +156,23 @@ Filter logs further with `--unit`, `--level`, `--grep` and the time bounds. `--g
 juju-lens inspect logs ./rec --unit grafana/0 --grep-regex 'revision|store|snap'
 ```
 
+## See what status a unit is in
+
+A unit stuck in `blocked` or `waiting` has no failed hook, so `summary` says every hook ended clean and `events --fail problem` finds nothing. `status` lists the workload status of each unit and application over time, with the whole message, and says what each ended with and for how long:
+
+```bash
+juju-lens inspect status ./rec --unit grafana
+```
+
+```text
+grafana/0 (unit)  last: blocked "Missing relation: ingress", held 4m12s since 11:08:38.250
+  TIME          SOURCE      STATUS       HOOK              MESSAGE
+  11:04:20.100  bootstrap   maintenance  -                 installing
+  11:08:38.250  status-set  blocked      e39d3d6c60330477  Missing relation: ingress
+```
+
+The header says what the list is made of: the status at the start of the recording, then each `status-set` the charm called with `--attach unit`, or each status the unit agent reported with `--attach host`. It cannot show a state Juju sets, such as `error`, in a recording made without `--attach host`, and a charm without ops sets none. A `status-set` marked `FAILED` returned an error and did not change the status. Take the span ID in the `HOOK` column to `trace` or `logs --span` for what the hook did when it set the status.
+
 ## Compare two hooks or two recordings
 
 `diff` lists the functions whose cost changed the most, per hook. Compare two hooks of a recording, with the span IDs from `events`:

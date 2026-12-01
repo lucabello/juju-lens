@@ -1124,3 +1124,162 @@ func TestInspectTimeOfDayBounds(t *testing.T) {
 		t.Errorf("events --until soon: %v", err)
 	}
 }
+
+// statusRecording is a recording of one model holding the statuses of
+// grafana/0 and grafana as the index would: a bootstrap snapshot of each at the
+// start, then status-set spans of the charm, at seconds after the start. The
+// recording ends a minute in.
+func statusRecording(t *testing.T) string {
+	t.Helper()
+	start := time.Date(2026, 10, 22, 11, 0, 0, 0, time.UTC)
+	dir := recordingStartedAt(t, start.Format(time.RFC3339))
+	if err := runIndex(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	m, err := recording.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Ended, m.AttachMode = start.Add(time.Minute), "unit"
+	if err := m.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	db, err := index.Open(recording.NewLayout(dir).IndexDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	body := func(status, msg string) string {
+		b, _ := json.Marshal(map[string]any{"value": status, "message": msg, "since": start})
+		return string(b)
+	}
+	if err := db.InsertBootstrapSnapshot("default", start, "unit-status", "unit-status:grafana/0", body("maintenance", "installing")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertBootstrapSnapshot("default", start, "app-status", "app-status:grafana", body("active", "")); err != nil {
+		t.Fatal(err)
+	}
+	const long = "Missing relation: ingress. Integrate grafana with an ingress provider, then wait for it to publish its URL"
+	for i, s := range []struct {
+		at              int
+		app             string
+		status, msg, rc string
+	}{
+		{10, "false", "blocked", long, "0"},
+		{20, "false", "blocked", long, "0"}, // the same again
+		{30, "false", "active", "", "0"},
+		{40, "false", "blocked", "never taken", "1"},
+		{50, "true", "waiting", "for the ingress", "0"},
+	} {
+		sp := recording.SpanRow{
+			TraceID: "aa", SpanID: "0" + strconv.Itoa(i+1), Name: "status-set", Service: recording.ServiceOps, Model: "default",
+			App: "grafana", Unit: "grafana/0", Start: start.Add(time.Duration(s.at) * time.Second),
+			Attrs: map[string]string{"kind": recording.OpsTool, "status": s.status, "message": s.msg, "app": s.app, "rc": s.rc},
+		}
+		sp.End = sp.Start.Add(5 * time.Millisecond)
+		if err := db.InsertSpan(sp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// A unit blocked on a missing relation has no failed hook, so only its status
+// says what is wrong. status lists the changes with the whole message, drops
+// a status that repeats the one before, flags a status-set that failed, and
+// says what each unit ended with and for how long.
+func TestInspectStatusTimeline(t *testing.T) {
+	dir := statusRecording(t)
+	const long = "Missing relation: ingress. Integrate grafana with an ingress provider, then wait for it to publish its URL"
+
+	var l inspect.StatusList
+	out, _, err := runInspect(t, "status", dir, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out), &l); err != nil {
+		t.Fatal(err)
+	}
+	var unit []string
+	for _, c := range l.Changes {
+		if c.Entity == "grafana/0" {
+			unit = append(unit, c.Source+" "+c.Status+" "+c.Message)
+			if c.Failed != (c.RC != 0) {
+				t.Errorf("failed %v with rc %d: %+v", c.Failed, c.RC, c)
+			}
+		}
+	}
+	want := []string{
+		"bootstrap maintenance installing",
+		"status-set blocked " + long, // whole, once
+		"status-set active ",
+		"status-set blocked never taken", // rc 1
+	}
+	if strings.Join(unit, "\n") != strings.Join(want, "\n") {
+		t.Errorf("grafana/0 changes:\n%s\nwant:\n%s", strings.Join(unit, "\n"), strings.Join(want, "\n"))
+	}
+	if l.Total != 6 || len(l.Changes) != 6 {
+		t.Errorf("total %d, %d rows; want the unit's 4 changes and the application's 2: %+v", l.Total, len(l.Changes), l.Changes)
+	}
+	var lastUnit inspect.StatusLast
+	for _, s := range l.Last {
+		if s.Entity == "grafana/0" {
+			lastUnit = s
+		}
+	}
+	// The failed status-set did not change the status; active held from 30s to the end.
+	if lastUnit.Status != "active" || lastUnit.HeldMS != 30000 {
+		t.Errorf("last status of grafana/0: %+v, want active held 30000 ms", lastUnit)
+	}
+
+	text, _, err := runInspect(t, "status", dir, "--limit", "0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"recorded with", "shows:", "cannot show:",
+		"grafana/0 (unit)  last: active, held 30s since 11:00:30.000",
+		long,
+		"blocked FAILED",
+		"6 status changes",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, long) != 1 {
+		t.Errorf("the repeated blocked status is listed twice:\n%s", text)
+	}
+
+	paged, _, err := runInspect(t, "status", dir, "--limit", "4")
+	if err != nil || !strings.Contains(paged, "showing 1-4 of 6 status changes; --skip 4 for more") {
+		t.Errorf("--limit 4: %v\n%s", err, paged)
+	}
+
+	// --unit picks a unit or the application; --since keeps the status the unit
+	// came into the window with in its last line.
+	out, _, err = runInspect(t, "status", dir, "--json", "--unit", "grafana", "--since", "11:00:35")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l = inspect.StatusList{}
+	if err := json.Unmarshal([]byte(out), &l); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Changes) != 2 || l.Changes[0].Entity != "grafana" || l.Changes[0].Status != "waiting" || l.Changes[1].Failed != true {
+		t.Errorf("--unit grafana --since 11:00:35: %+v, want the application's waiting and the unit's failed status-set", l.Changes)
+	}
+	out, _, err = runInspect(t, "status", dir, "--json", "--until", "11:00:25")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l = inspect.StatusList{}
+	if err := json.Unmarshal([]byte(out), &l); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range l.Last {
+		if s.Entity == "grafana/0" && (s.Status != "blocked" || s.HeldMS/1000 != 15) {
+			t.Errorf("--until 11:00:25: %+v, want blocked, held 15 s up to --until", s)
+		}
+	}
+}

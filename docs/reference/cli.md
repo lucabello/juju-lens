@@ -155,12 +155,13 @@ juju-lens inspect profile <recording> [top|peek|tree|stacks] [function] [flags]
 juju-lens inspect trace <recording> <span-id> [flags]
 juju-lens inspect memory <recording> <span-id> [flags]
 juju-lens inspect logs <recording> [flags]
+juju-lens inspect status <recording> [flags]
 juju-lens inspect diff <recording-a> [<recording-b>] [flags]
 ```
 
 Answers questions about a recording as text, or as JSON with `--json`. Most views end with a command to go on with. Every list, and the `stacks` view, says how many rows it shows out of how many, and how to see more. It reads the recording's index, and builds it first, with a notice on standard error, when the recording has none or has one of a different schema version. It leaves alone an existing index of a recording that a recorder is still writing. It reads a recording directory, not a packed `.tar.gz` or `.tgz` file: given one, it fails and says to extract it with `tar -xzf` first. The text isn't stable; the JSON fields are the ones listed here.
 
-These flags pick events, and are shared by `events`, `costs`, `profile` and `diff`; `summary` takes `--unit`, `--since` and `--until`:
+These flags pick events, and are shared by `events`, `costs`, `profile` and `diff`; `summary` and `status` take `--unit`, `--since` and `--until`:
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -286,6 +287,21 @@ Lists log lines in time order: `juju debug-log`, the workload containers' logs, 
 | `--skip` | `0` | Leave out this many lines first. |
 | `--last` | none | Show the final this many lines, in time order, instead of the first `--limit`; `--limit` doesn't apply. An error with `--skip`. The footer says how many lines at the front are left out. |
 | `--json` | `false` | Print `recording`, `model`, `total` and `logs`; `event` with `--span`, and `skip` when above 0. A line always has `ts`, `source` and `body`; and when set, `unit`, `entity`, `level`, `module`, `span_id` and, with `--span`, `matched`: `span` for a line tied to the event, `window` for one near it. |
+
+### `inspect status`
+
+Lists the workload status of each unit and application over time, in time order and with the whole message, which is where a unit that is blocked or waiting, with no failed hook, says why. A status that repeats the one before it for the same unit or application is left out. Each block starts with the status the unit or application ended with, and how long it held until the recording ended (or `--until`).
+
+What it shows depends on how the recording was made, and the header says so. It starts from the `juju status` taken when the recording started (`bootstrap`). After that it adds each `status-set` the charm called, from the tap's spans (`status-set`, `--attach unit`), and each status the unit agent reported to the controller (`rpc`, `--attach host`). A status-set whose tool returned a non-zero code is marked `FAILED`: Juju did not take it, so it does not change the status that held. It cannot show statuses Juju sets, such as `error`, in a recording made without `--attach host`, and shows nothing after the start for a charm without ops. It is not the agent status, which `raw/status/<model>/status-log.json` has.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--model` | the only model | The model to read. Required when the recording has more than one. |
+| `--unit` | all | Only this unit or application. Repeatable. |
+| `--since`, `--until` | none | Time bounds, as for `events`: RFC 3339 or a time of day. With `--since`, a unit's last status still counts what it held before the window. |
+| `--limit` | `40` | Show at most this many changes. `0` shows all. |
+| `--skip` | `0` | Leave out this many changes first. |
+| `--json` | `false` | Print `recording`, `model`, `source` and `caveat` (what the changes come from and cannot show), `total`, `skip` when above 0, `last` and `changes`. A `last` entry has `entity`, `kind` (`unit` or `app`) and, when it took a status, `status`, `message`, `since` and `held_ms`. A change has `ts`, `entity`, `kind`, `status`, `source` (`bootstrap`, `status-set` or `rpc`) and, when set, `message`, `failed` with `rc`, `span_id`, and `hook_span_id`, the hook it was set in, which `trace` takes. Changes are ordered by entity (an application before its units), then by time. |
 
 ### `inspect diff`
 

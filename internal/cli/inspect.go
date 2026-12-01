@@ -40,12 +40,13 @@ go on with. Costs, profiles, traces and memory come from hooks recorded with
   juju-lens inspect trace <recording> <span-id>     what a hook did along time
   juju-lens inspect memory <recording> <span-id>    memory around a hook, and the code that took it
   juju-lens inspect logs <recording>                log lines, by unit, level, text, time or event
+  juju-lens inspect status <recording>              workload status of each unit and application over time, in full
   juju-lens inspect diff <recording> [<recording>]  which functions cost more or less between hooks or recordings
 
 A recording without an index.db, or with one from an older juju-lens, is
 indexed first.`,
 	}
-	cmd.AddCommand(newInspectEventsCmd(), newInspectEventCmd(), newInspectProfileCmd(), newInspectMemoryCmd(), newInspectTraceCmd(), newInspectLogsCmd(), newInspectSummaryCmd(), newInspectDiffCmd(), newInspectCostsCmd())
+	cmd.AddCommand(newInspectEventsCmd(), newInspectEventCmd(), newInspectProfileCmd(), newInspectMemoryCmd(), newInspectTraceCmd(), newInspectLogsCmd(), newInspectSummaryCmd(), newInspectDiffCmd(), newInspectCostsCmd(), newInspectStatusCmd())
 	return cmd
 }
 
@@ -773,6 +774,69 @@ starts isn't counted. Sort by cpu, mem or duration.`,
 	f.StringVar(&sortBy, "sort", "cpu", "order: cpu, mem or duration (largest first)")
 	f.IntVar(&limit, "limit", 20, "show at most this many groups (0 = all)")
 	f.IntVar(&skip, "skip", 0, "leave out this many groups first")
+	f.BoolVar(&asJSON, "json", false, "print JSON")
+	return cmd
+}
+
+// ----- inspect status
+
+func newInspectStatusCmd() *cobra.Command {
+	var (
+		model  string
+		units  []string
+		since  string
+		until  string
+		limit  int
+		skip   int
+		asJSON bool
+	)
+	cmd := &cobra.Command{
+		Use:   "status <recording>",
+		Short: "Workload status of each unit and application over time, with full messages",
+		Long: `status lists, per unit and application, the workload status changes in time
+order with the whole message, repeats left out, and leads each block with the
+status the unit ended with and how long it held. It starts from the status at
+the start of the recording, then adds each status-set the charm called
+(--attach unit) and each status the unit agent reported (--attach host). A
+status-set whose tool returned a non-zero code is marked FAILED: Juju did not
+take it.
+
+It cannot show statuses Juju sets, such as error, in a recording made without
+--attach host, and shows nothing after the start for a charm without ops. Use
+it for a unit that is blocked or waiting, which no hook failure points to.`,
+		Example: `  juju-lens inspect status ./rec
+  juju-lens inspect status ./rec --unit grafana --since 11:08:38`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			sf := scopeFlags{units: units, since: since, until: until}
+			sc, err := sf.scope(args[0])
+			if err != nil {
+				return err
+			}
+			src, err := openInspect(args[0], model, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			defer src.Close()
+			p := inspect.Page{Limit: limit, Skip: skip}
+			l, err := inspect.ListStatus(src, inspect.StatusQuery{Scope: sc, Page: p})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return l.WriteJSON(cmd.OutOrStdout())
+			}
+			l.WriteText(cmd.OutOrStdout(), args[0], p)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&model, "model", "", "the model to read (required if the recording has more than one)")
+	f.StringArrayVar(&units, "unit", nil, "only this unit or application (repeatable)")
+	f.StringVar(&since, "since", "", "RFC3339 or time of day (11:08:38[.000] UTC) lower time bound")
+	f.StringVar(&until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
+	f.IntVar(&limit, "limit", 40, "show at most this many changes (0 = all)")
+	f.IntVar(&skip, "skip", 0, "leave out this many changes first")
 	f.BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }
