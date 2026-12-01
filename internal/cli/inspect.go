@@ -879,8 +879,8 @@ wrong. Each row is a time, a kind, a unit and a text:
 The times print as 11:08:38.123 UTC, which --since and --until take. --level
 sets the log levels listed, as for logs: --level info,warning lists those two
 and no others. Lines without a level, those of k8s containers, are not
-listed; inspect logs has them. Rows are cut to one line each; --json has them
-whole.`,
+listed; the output counts them, and inspect logs without --level lists them.
+Rows are cut to one line each; --json has them whole.`,
 		Example: `  juju-lens inspect timeline ./rec --unit grafana --until 11:08:38
   juju-lens inspect timeline ./rec --level info,warning --since 11:08:30 --limit 100`,
 		Args: cobra.ExactArgs(1),

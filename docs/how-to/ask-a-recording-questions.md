@@ -192,7 +192,7 @@ TIME (UTC)    KIND    UNIT       TEXT
 11:08:49.900  hook    grafana/0  update-status (errored, 2.1s)
 ```
 
-Each time is one `--since` and `--until` take, so a time copied from a row narrows the next call. `--level info,warning,error,critical` lists info lines too (`--level` is a set of levels, as for `logs`), `--unit` limits it to a unit or application, and `--limit` and `--skip` page through it. The `next:` lines take a hook to `event` and `trace`, the first log line to `logs --around`, and the first status to `status`. Lines of the k8s containers have no level and are not listed; `inspect logs` has them.
+Each time is one `--since` and `--until` take, so a time copied from a row narrows the next call. `--level info,warning,error,critical` lists info lines too (`--level` is a set of levels, as for `logs`), `--unit` limits it to a unit or application, and `--limit` and `--skip` page through it. The `next:` lines take a hook to `event` and `trace`, the first log line to `logs --around`, and the first status to `status`. Lines of the k8s containers have no level and are not listed; the header says how many there are, and `inspect logs` lists them when it is given no `--level`.
 
 ## Compare two hooks or two recordings
 

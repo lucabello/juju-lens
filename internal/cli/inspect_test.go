@@ -1547,6 +1547,10 @@ func TestInspectTimeline(t *testing.T) {
 		t.Errorf("--level loud: %v", err)
 	}
 
+	if tl.NoLevel != 1 {
+		t.Errorf("default timeline: %d log lines without a level, want the 1 k8s line", tl.NoLevel)
+	}
+
 	// The time printed in a row is accepted by --since and --until.
 	row := from.Rows[2]
 	at := row.TS.UTC().Format("15:04:05.000")
@@ -1568,6 +1572,7 @@ func TestInspectTimeline(t *testing.T) {
 		"log     otelcol/1  WARNING exporter failed",
 		"showing 1-3 of 5 timeline rows; --skip 3 for more",
 		"in all: 2 hooks, 1 status changes, 2 log lines",
+		"1 log lines without a level not shown; inspect logs lists them (without --level)",
 		"shows: hooks, workload status changes, and log lines at WARNING, ERROR, CRITICAL",
 	} {
 		if !strings.Contains(text, w) {
@@ -1589,6 +1594,15 @@ func TestInspectTimeline(t *testing.T) {
 	}
 	if !strings.Contains(next[1], hook.SpanID) {
 		t.Errorf("trace next line %q, want the hook that set the status, %s", next[1], hook.SpanID)
+	}
+	// What the timeline leaves out is true of logs: the line without a level
+	// is listed without --level, and not with it.
+	logsOut, _, err := runInspect(t, "logs", dir, "--json", "--source", "k8s")
+	if err != nil || !strings.Contains(logsOut, "container started") {
+		t.Errorf("logs lacks the line without a level: %v\n%s", err, logsOut)
+	}
+	if lv, _, err := runInspect(t, "logs", dir, "--json", "--level", "trace,debug,info,warning,error,critical"); err != nil || strings.Contains(lv, "container started") {
+		t.Errorf("logs --level lists the line without a level: %v\n%s", err, lv)
 	}
 	if rest, _, err := runInspect(t, "timeline", dir, "--limit", "3", "--skip", "10"); err != nil || !strings.Contains(rest, "showing 11-12 of 12 timeline rows") {
 		t.Errorf("--skip 10: %v\n%s", err, rest)

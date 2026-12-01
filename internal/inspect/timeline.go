@@ -67,7 +67,10 @@ type Timeline struct {
 	Total     int            `json:"total"`
 	Skip      int            `json:"skip,omitempty"`
 	Counts    TimelineCounts `json:"counts"`
-	Rows      []TimelineRow  `json:"rows"`
+	// NoLevel is how many log lines in the scope have no level, those of k8s
+	// containers, which the timeline does not list.
+	NoLevel int           `json:"log_lines_without_level"`
+	Rows    []TimelineRow `json:"rows"`
 
 	modelFlag string
 	scope     string
@@ -97,14 +100,24 @@ func ListTimeline(src *query.Source, q TimelineQuery) (Timeline, error) {
 	if err != nil {
 		return Timeline{}, err
 	}
-	logs, err := ListLogs(src, LogsQuery{Units: q.Units, Levels: levels, Since: q.Since, Until: q.Until})
+	all, err := ListLogs(src, LogsQuery{Units: q.Units, Since: q.Since, Until: q.Until})
 	if err != nil {
 		return Timeline{}, err
 	}
+	var logs []LogRow
+	noLevel := 0
+	for _, l := range all.Logs {
+		switch {
+		case l.Level == "":
+			noLevel++
+		case containsEq(l.Level, levels):
+			logs = append(logs, l)
+		}
+	}
 
 	t := Timeline{
-		Recording: src.Recording.Dir, Model: src.Model.Name, Levels: levels,
-		Counts: TimelineCounts{Hooks: len(events), Status: len(status.Changes), Logs: len(logs.Logs)},
+		Recording: src.Recording.Dir, Model: src.Model.Name, Levels: levels, NoLevel: noLevel,
+		Counts: TimelineCounts{Hooks: len(events), Status: len(status.Changes), Logs: len(logs)},
 		Rows:   []TimelineRow{}, modelFlag: src.ModelFlag(), scope: sc.flags(),
 	}
 	var rows []TimelineRow
@@ -128,7 +141,7 @@ func ListTimeline(src *query.Source, q TimelineQuery) (Timeline, error) {
 		}
 		rows = append(rows, TimelineRow{TS: c.TS, Kind: TimelineStatus, Unit: c.Entity, Text: text, SpanID: c.HookID})
 	}
-	for _, l := range logs.Logs {
+	for _, l := range logs {
 		who := l.Unit
 		if who == "" {
 			who = l.Entity
@@ -149,6 +162,9 @@ func (t Timeline) WriteText(w io.Writer, rec string, p Page) {
 	fmt.Fprintf(w, "timeline of %s, model %s\nshows: hooks, workload status changes, and log lines at %s\n", rec, t.Model, strings.Join(t.Levels, ", "))
 	if t.scope != "" {
 		fmt.Fprintf(w, "scope:%s\n", t.scope)
+	}
+	if t.NoLevel > 0 {
+		fmt.Fprintf(w, "%d log lines without a level not shown; inspect logs lists them (without --level)\n", t.NoLevel)
 	}
 	fmt.Fprintln(w)
 	cut := 0
