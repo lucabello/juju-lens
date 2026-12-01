@@ -283,6 +283,7 @@ Lists log lines in time order: `juju debug-log`, the workload containers' logs, 
 | `--width` | `240` | Cut each line's text at this many characters. `--json` has all of it. |
 | `--limit` | `40` | Show at most this many lines. `0` shows all. |
 | `--skip` | `0` | Leave out this many lines first. |
+| `--last` | none | Show the final this many lines, in time order, instead of the first `--limit`; `--limit` doesn't apply. An error with `--skip`. The footer says how many lines at the front are left out. |
 | `--json` | `false` | Print `recording`, `model`, `total` and `logs`; `event` with `--span`, and `skip` when above 0. A line always has `ts`, `source` and `body`; and when set, `unit`, `entity`, `level`, `module`, `span_id` and, with `--span`, `matched`: `span` for a line tied to the event, `window` for one near it. |
 
 ### `inspect diff`

@@ -524,6 +524,21 @@ func TestInspectLogsFiltersAndCorrelates(t *testing.T) {
 	if p := logs("--limit", "2", "--skip", "1"); len(p.Logs) != 2 || p.Skip != 1 || p.Logs[0].TS != all.Logs[1].TS {
 		t.Errorf("--limit 2 --skip 1: %+v", p)
 	}
+	if l := logs("--last", "3"); len(l.Logs) != 3 || l.Skip != all.Total-3 || l.Logs[0].TS != all.Logs[all.Total-3].TS || l.Logs[2].TS != all.Logs[all.Total-1].TS {
+		t.Errorf("--last 3: %+v", l)
+	}
+	if l := logs("--last", "100"); len(l.Logs) != all.Total || l.Skip != 0 {
+		t.Errorf("--last 100 of %d lines: %+v", all.Total, l)
+	}
+	if g := logs("--unit", "grafana", "--last", "2"); len(g.Logs) != 2 || !strings.HasPrefix(g.Logs[1].Unit, "grafana/") {
+		t.Errorf("--unit grafana --last 2: %+v", g.Logs)
+	}
+	if out, _, _ := runInspect(t, "logs", dir, "--last", "3"); !strings.Contains(out, "showing 11-13 of 13 log lines; the first 10 left out, --limit 10 shows them") {
+		t.Errorf("--last footer:\n%s", out)
+	}
+	if _, _, err := runInspect(t, "logs", dir, "--last", "3", "--skip", "1"); err == nil || !strings.Contains(err.Error(), "--last and --skip") {
+		t.Errorf("--last with --skip: %v", err)
+	}
 
 	// The lines about an event are those near its hook, from its unit.
 	var ev inspect.EventList

@@ -91,9 +91,13 @@ func containsFold(s string, subs []string) bool {
 type Page struct {
 	Limit int // at most this many rows; 0 means all
 	Skip  int // leave out this many first
+	Last  int // the final this many rows instead, ignoring Limit and Skip; 0 for none
 }
 
 func (p Page) bounds(n int) (lo, hi int) {
+	if p.Last > 0 {
+		return max(n-p.Last, 0), n
+	}
 	lo = min(max(p.Skip, 0), n)
 	hi = n
 	if p.Limit > 0 {
@@ -116,6 +120,9 @@ func (p Page) more(shown, total int, noun string) string {
 		return fmt.Sprintf("%d %s", total, noun)
 	}
 	line := fmt.Sprintf("showing %d-%d of %d %s", lo+1, hi, total, noun)
+	if p.Last > 0 {
+		return line + fmt.Sprintf("; the first %d left out, --limit %d shows them", lo, lo)
+	}
 	if hi < total {
 		line += fmt.Sprintf("; --skip %d for more", hi)
 	}

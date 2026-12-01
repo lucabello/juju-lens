@@ -457,6 +457,7 @@ func newInspectLogsCmd() *cobra.Command {
 		width  int
 		limit  int
 		skip   int
+		last   int
 		asJSON bool
 	)
 	cmd := &cobra.Command{
@@ -467,12 +468,20 @@ containers' logs and the machines' journals, in time order. Filter by --unit,
 --level, --grep (text, ignoring case) and --source, and by time with --since and
 --until, or --around a time with --window. --span an event id lists the lines
 the index tied to that event by its span id, marked *, and the same unit's lines
-within --window of the hook (2s by default).`,
+within --window of the hook (2s by default). --last N lists the final N lines
+instead of the first --limit, for what happened last.`,
 		Example: `  juju-lens inspect logs ./rec --unit otelcol/0 --level error,warning
+  juju-lens inspect logs ./rec --unit otelcol/0 --last 20
   juju-lens inspect logs ./rec --span 7bfdb120d1995d97 --window 5s`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			q := inspect.LogsQuery{Page: inspect.Page{Limit: limit, Skip: skip}, Units: units, Levels: levels, Grep: grep,
+			if last < 0 {
+				return fmt.Errorf("--last must be positive, got %d", last)
+			}
+			if last > 0 && skip != 0 {
+				return fmt.Errorf("--last and --skip can't be combined: --last counts from the end, --skip from the start")
+			}
+			q := inspect.LogsQuery{Page: inspect.Page{Limit: limit, Skip: skip, Last: last}, Units: units, Levels: levels, Grep: grep,
 				Source: source, Span: span, Window: window, Width: width}
 			var err error
 			parse := func(flag, v string) (t time.Time) {
@@ -534,6 +543,7 @@ within --window of the hook (2s by default).`,
 	f.IntVar(&width, "width", 0, "cut each line's text at this many characters (240 by default)")
 	f.IntVar(&limit, "limit", 40, "show at most this many lines (0 = all)")
 	f.IntVar(&skip, "skip", 0, "leave out this many lines first")
+	f.IntVar(&last, "last", 0, "show the final this many lines instead of the first --limit (not with --skip)")
 	f.BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }
