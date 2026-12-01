@@ -12,11 +12,19 @@ import (
 	"github.com/lucabello/juju-lens/internal/recording"
 )
 
-// UnitSummary is what one unit ran in the scope.
+// UnitSummary is what one unit ran in the scope, and the workload status it
+// held when the scope ended.
 type UnitSummary struct {
 	Unit     string `json:"unit"`
 	Events   int    `json:"events"`
 	Problems int    `json:"problems"` // events that didn't end clean
+	// Status, Message and Since are the last workload status the unit took
+	// by the end of the scope (--until, or the recording's end), and when it
+	// took it, which may be before --since. Unset when the recording holds no
+	// status for the unit.
+	Status  string     `json:"status,omitempty"`
+	Message string     `json:"message,omitempty"`
+	Since   *time.Time `json:"since,omitempty"`
 }
 
 // Summary is the shape of a recording, or of part of it.
@@ -72,7 +80,14 @@ func Summarize(src *query.Source, rec string, sc Scope) (*Summary, error) {
 			u.Problems++
 		}
 	}
+	last, err := lastUnitStatus(src, sc.Until)
+	if err != nil {
+		return nil, err
+	}
 	for _, u := range by {
+		if c, ok := last[u.Unit]; ok {
+			u.Status, u.Message, u.Since = c.Status, c.Message, &c.TS
+		}
 		s.Units = append(s.Units, *u)
 	}
 	sort.Slice(s.Units, func(i, j int) bool { return s.Units[i].Unit < s.Units[j].Unit })
@@ -119,12 +134,23 @@ func (s *Summary) WriteText(w io.Writer) {
 	}
 	fmt.Fprintf(w, "%d %s, %d log lines; ended: %s\n", s.Events, plural(s.Events, "event", "events"), s.LogLines, outcomeWords(s.Outcomes))
 
+	notActive := false // a unit's last status is not active: status says why
 	if len(s.Units) > 0 {
 		fmt.Fprintln(w, "\nunits:")
 		for _, u := range s.Units {
 			line := fmt.Sprintf("  %-18s %3d events", u.Unit, u.Events)
 			if u.Problems > 0 {
 				line += fmt.Sprintf(", %d not clean", u.Problems)
+			}
+			if u.Status != "" {
+				line += ", last status " + u.Status
+				if u.Message != "" {
+					line += fmt.Sprintf(" %q", u.Message)
+				}
+				line += " since " + u.Since.UTC().Format("15:04:05")
+				if u.Status != "active" {
+					notActive = true
+				}
 			}
 			fmt.Fprintln(w, line)
 		}
@@ -142,6 +168,9 @@ func (s *Summary) WriteText(w io.Writer) {
 		}
 	}
 	fmt.Fprintf(w, "\nnext: juju-lens inspect events %s%s%s --fail problem\n", s.rec, s.model, s.scope)
+	if notActive {
+		fmt.Fprintf(w, "      juju-lens inspect status %s%s%s\n", s.rec, s.model, s.logs)
+	}
 	if len(s.Costliest) > 0 {
 		fmt.Fprintf(w, "      juju-lens inspect costs %s%s%s\n", s.rec, s.model, s.scope)
 	}
@@ -199,4 +228,24 @@ func scopeWords(p *recording.ExportScope) string {
 		parts = append(parts, "--without-values")
 	}
 	return strings.Join(parts, " ")
+}
+
+// lastUnitStatus is the status each unit held at the end of the scope: the
+// last one taken at or before until (the recording's end if zero). A
+// status-set that failed did not change the status, and is skipped. The
+// status may date from before --since, so a unit that was blocked all along
+// says so.
+func lastUnitStatus(src *query.Source, until time.Time) (map[string]query.StatusChange, error) {
+	all, err := src.StatusChanges()
+	if err != nil {
+		return nil, err
+	}
+	last := map[string]query.StatusChange{}
+	for _, c := range all {
+		if c.App || c.Failed || (!until.IsZero() && c.TS.After(until)) {
+			continue
+		}
+		last[c.Entity] = c
+	}
+	return last, nil
 }

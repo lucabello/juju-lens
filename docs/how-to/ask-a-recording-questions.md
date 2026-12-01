@@ -15,7 +15,7 @@ The examples use a recording of an `opentelemetry-collector-k8s` unit, at `./rec
 
 ## Start with the summary
 
-`summary` says when the recording was taken and with what, how many events each unit ran and how they ended, the slowest events, and the hooks that used the most CPU in the charm's code (excerpt):
+`summary` says when the recording was taken and with what, how many events each unit ran and how they ended, the workload status each unit last held, the slowest events, and the hooks that used the most CPU in the charm's code (excerpt):
 
 ```bash
 juju-lens inspect summary ./rec
@@ -27,11 +27,14 @@ captured 2026-11-11 17:54:31 → 18:03:18 UTC, recorded with --attach unit
 135 events, 531 log lines; ended: retried 4, clean 131
 
 units:
-  alertmanager/0      21 events, 1 not clean
-  grafana/0           36 events, 1 not clean
+  alertmanager/0      21 events, 1 not clean, last status active since 17:54:40
+  grafana/0           36 events, 1 not clean, last status blocked "Missing relation: ingress" since 17:58:12
+
+next: juju-lens inspect events ./rec --fail problem
+      juju-lens inspect status ./rec
 ```
 
-Add `--unit`, `--since` or `--until` to summarize part of it.
+Each unit line ends with the last workload status the unit took, its message and when it took it. A unit that is not `active` adds the `inspect status` line to `next:`; a unit the recording holds no status for has no suffix. Add `--unit`, `--since` or `--until` to summarize part of it: the status shown is the one the unit held at `--until`, or at the end of the recording, even if it took it before `--since`.
 
 ## List the hooks that cost the most
 
@@ -158,7 +161,7 @@ juju-lens inspect logs ./rec --unit grafana/0 --grep-regex 'revision|store|snap'
 
 ## See what status a unit is in
 
-A unit stuck in `blocked` or `waiting` has no failed hook, so `summary` says every hook ended clean and `events --fail problem` finds nothing. `status` lists the workload status of each unit and application over time, with the whole message, and says what each ended with and for how long:
+A unit stuck in `blocked` or `waiting` has no failed hook, so every hook ended clean and `events --fail problem` finds nothing; `summary` shows the status on the unit's line, and `status` lists the workload status of each unit and application over time, with the whole message, and says what each ended with and for how long:
 
 ```bash
 juju-lens inspect status ./rec --unit grafana

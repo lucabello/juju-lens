@@ -605,9 +605,10 @@ func newInspectSummaryCmd() *cobra.Command {
 		Use:   "summary <recording>",
 		Short: "The shape of a recording, or of part of it: where to look first",
 		Long: `summary is the first thing to run on a recording: when it was taken and what
-it captured, how many events each unit ran and how they ended, the slowest
-events, and for hooks recorded with --attach unit the ones that used the most
-CPU. Narrow it with --unit, --since and --until.`,
+it captured, how many events each unit ran and how they ended, the last
+workload status each unit held, the slowest events, and for hooks recorded with
+--attach unit the ones that used the most CPU. Narrow it with --unit, --since
+and --until; the status shown is the one held at --until, or at the end.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sf := scopeFlags{units: units, since: since, until: until}

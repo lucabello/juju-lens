@@ -175,14 +175,16 @@ Where a flag is repeatable here or in the commands below (`--unit`, `--name`, `-
 
 ### `inspect summary`
 
-The first command to run on a recording. It prints when the recording was taken and the attach mode, how many events and log lines it holds and how the events ended, the events of each unit and how many were not clean, the five slowest events, and for profiled hooks the five that used the most CPU in the charm's init and observers.
+The first command to run on a recording. It prints when the recording was taken and the attach mode, how many events and log lines it holds and how the events ended, the events of each unit, how many were not clean and the last workload status the unit took, with its message and when, the five slowest events, and for profiled hooks the five that used the most CPU in the charm's init and observers.
+
+A unit's last status is the one it held at the end of the scope: the last status taken at or before `--until`, or the recording's end without it. It can date from before `--since`, so a unit that was blocked all along says so, and the time printed is when the unit took it. A `status-set` that failed does not count. A unit with no status in the recording has no suffix. When any unit's last status is not `active`, the `next:` lines add `inspect status` with the same `--unit`, `--since` and `--until`. What statuses a recording holds depends on how it was recorded; see [`inspect status`](#inspect-status).
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--model` | the only model | The model to read. Required when the recording has more than one. |
 | `--unit` | all | Only this unit or application. Repeatable. |
 | `--since`, `--until` | none | Time bounds, as for `events`: RFC 3339 or a time of day. |
-| `--json` | `false` | Print `recording`, `model`, `started`, `events`, `log_lines`, `outcomes` (a count for each way an event ended), `units` (`unit`, `events`, `problems`) and `slowest`, and when set `controller`, `attach_mode`, `ended`, `costliest` and, for an exported part of a recording, `partial` (`models`, `units`, `since`, `until`, `without_values`, each only when it was given). `slowest` and `costliest` hold events as `inspect events` prints them in `--json`. |
+| `--json` | `false` | Print `recording`, `model`, `started`, `events`, `log_lines`, `outcomes` (a count for each way an event ended), `units` (`unit`, `events`, `problems`, and when the recording holds a status for the unit, `status`, `message` and `since`) and `slowest`, and when set `controller`, `attach_mode`, `ended`, `costliest` and, for an exported part of a recording, `partial` (`models`, `units`, `since`, `until`, `without_values`, each only when it was given). `slowest` and `costliest` hold events as `inspect events` prints them in `--json`. |
 
 ### `inspect events`
 

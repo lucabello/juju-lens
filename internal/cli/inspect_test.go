@@ -1283,3 +1283,110 @@ func TestInspectStatusTimeline(t *testing.T) {
 		}
 	}
 }
+
+// summary says what each unit's workload status was when the scope ended, so a
+// unit blocked with every hook clean is visible, and points at status. A unit
+// with no status data prints as before. --until moves the end of the scope.
+func TestInspectSummaryUnitStatus(t *testing.T) {
+	dir := opsRecording(t)
+	var base inspect.Summary
+	out, _, err := runInspect(t, "summary", dir, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out), &base); err != nil {
+		t.Fatal(err)
+	}
+	if len(base.Units) != 2 || base.Units[0].Status != "active" || base.Units[1].Status != "active" || base.Units[0].Since == nil {
+		t.Fatalf("units %+v, want two active ones with a since", base.Units)
+	}
+	if text, _, _ := runInspect(t, "summary", dir); strings.Contains(text, "inspect status") || !strings.Contains(text, "last status active since") {
+		t.Errorf("all units active: want a status suffix and no pointer to status:\n%s", text)
+	}
+
+	// A third unit that ran hooks and has no status at all: the hooks of
+	// otelcol/1, copied.
+	model, unit := "default", base.Units[0].Unit
+	db, err := index.Open(recording.NewLayout(dir).IndexDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.UpsertModel(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans, err := db.Spans(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var end time.Time
+	for _, sp := range spans {
+		if sp.End.After(end) {
+			end = sp.End
+		}
+		if sp.Unit == "otelcol/1" && sp.Name != "status-set" {
+			sp.SpanID, sp.Unit, sp.App = "9"+sp.SpanID[1:], "ghost/0", "ghost"
+			if err := db.InsertSpan(sp); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// otelcol/0 goes blocked a minute after the last span, then active again.
+	blockedAt, activeAt := end.Add(time.Minute), end.Add(time.Hour)
+	for i, c := range []struct {
+		at      time.Time
+		status  string
+		message string
+	}{{blockedAt, "blocked", "Missing relation: ingress"}, {activeAt, "active", ""}} {
+		sp := recording.SpanRow{
+			TraceID: "aa", SpanID: "0" + strconv.Itoa(i+1), Name: "status-set", Service: recording.ServiceOps, Model: model,
+			App: "otelcol", Unit: unit, Start: c.at, End: c.at.Add(time.Millisecond),
+			Attrs: map[string]string{"kind": recording.OpsTool, "status": c.status, "message": c.message, "rc": "0"},
+		}
+		if err := db.InsertSpan(sp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The scope ends while otelcol/0 is blocked: the status held at its end.
+	until := blockedAt.Add(time.Second).UTC().Truncate(time.Second)
+	text, _, err := runInspect(t, "summary", dir, "--until", until.Format(time.RFC3339))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`last status blocked "Missing relation: ingress" since ` + blockedAt.UTC().Format("15:04:05"),
+		"inspect status " + dir + " --until " + until.Format("2006-01-02T15:04:05Z"),
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("summary --until while blocked lacks %q:\n%s", want, text)
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "ghost/0") && strings.Contains(line, "last status") {
+			t.Errorf("a unit without status data has one: %q", line)
+		}
+	}
+
+	// Without --until it is the last status of the recording.
+	var sum inspect.Summary
+	out, _, err = runInspect(t, "summary", dir, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out), &sum); err != nil {
+		t.Fatal(err)
+	}
+	if len(sum.Units) != 3 {
+		t.Fatalf("units %+v, want ghost/0, otelcol/0 and otelcol/1", sum.Units)
+	}
+	if u := sum.Units[1]; u.Unit != "otelcol/0" || u.Status != "active" || u.Since == nil || !u.Since.Equal(activeAt) || u.Events != base.Units[0].Events || u.Problems != base.Units[0].Problems {
+		t.Errorf("otelcol/0: %+v, want active since %s, the counts unchanged", u, activeAt)
+	}
+	if u := sum.Units[0]; u.Unit != "ghost/0" || u.Status != "" || u.Since != nil || strings.Contains(out, "0001-01-01") {
+		t.Errorf("ghost/0: %+v, want no status fields:\n%s", u, out)
+	}
+}
