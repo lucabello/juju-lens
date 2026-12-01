@@ -369,7 +369,7 @@ Prints or installs the instructions for AI agents that are built into the binary
 juju-lens synth <scenario> [flags]
 ```
 
-Writes a recording that imitates a Juju controller, without needing one. Running it again with the same flags gives the same spans and logs; only the times in `manifest.json` change. The scenarios are:
+Writes a recording that imitates a Juju controller, without needing one. Running it again with the same flags gives the same spans, logs and `manifest.json` times: the manifest starts and ends at the first and last time in the generated data. The scenarios are:
 
 | Scenario | Recording |
 |---|---|

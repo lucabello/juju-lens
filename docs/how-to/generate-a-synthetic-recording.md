@@ -10,7 +10,7 @@ Generate a recording from the `trivial` scenario:
 juju-lens synth trivial --output /tmp/rec-trivial
 ```
 
-The `trivial` scenario deploys `grafana` and `prometheus`, relates them, sets a workload status on each unit, and sets an application status from the leader. Running the command again gives the same spans and logs, unless you change `--start` or `--model`; only the times in `manifest.json` change.
+The `trivial` scenario deploys `grafana` and `prometheus`, relates them, sets a workload status on each unit, and sets an application status from the leader. Running the command again gives the same spans, logs and `manifest.json` times, unless you change `--start` or `--model`. The manifest starts and ends at the first and last time in the generated data, so a time of day from a listing resolves to the day of the data.
 
 Open the result like any other recording:
 

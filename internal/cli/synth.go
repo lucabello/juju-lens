@@ -27,7 +27,8 @@ func newSynthCmd() *cobra.Command {
 		Short: "Generate a synthetic recording to try the viewer and inspect without a controller",
 		Long: `synth writes a recording directory whose spans mimic what a real
 Juju controller would emit for a given scenario. Its spans and logs are
-the same on every run when --start is fixed; the times in manifest.json are not.
+the same on every run, and so are the times in manifest.json, which span the
+generated data; --start moves them all.
 
 Available scenarios:
   trivial   two applications (grafana, prometheus) forming one relation.
@@ -72,6 +73,18 @@ func runSynth(ctx context.Context, sc synth.Scenario, f synthFlags) error {
 		return err
 	}
 
+	// The data's time range is the recording's, in the manifest too: a time of
+	// day resolves against its start date and a hold lasts until its end.
+	var first, last time.Time
+	span := func(t time.Time) {
+		if first.IsZero() || t.Before(first) {
+			first = t
+		}
+		if t.After(last) {
+			last = t
+		}
+	}
+
 	// One rotating writer per model. A shared cursor holds the message being
 	// written so each writer buckets it into the hour file matching its own
 	// capture time (the file name and the timestamps inside it agree).
@@ -84,6 +97,7 @@ func runSynth(ctx context.Context, sc synth.Scenario, f synthFlags) error {
 	}()
 	for _, cm := range msgs {
 		curTs = cm.Ts
+		span(cm.Ts)
 		w := writers[cm.Model]
 		if w == nil {
 			w = recording.NewRotatingWriter(layout.RPCFileFor(cm.Model), func() time.Time { return curTs })
@@ -110,6 +124,7 @@ func runSynth(ctx context.Context, sc synth.Scenario, f synthFlags) error {
 		uw := map[string]*recording.RotatingWriter{}
 		for _, ur := range recs {
 			recTs = ur.Rec.TS
+			span(ur.Rec.TS)
 			w := uw[ur.Host]
 			if w == nil {
 				w = recording.NewRotatingWriter(layout.UnitFileFor(f.model, ur.Host), func() time.Time { return recTs })
@@ -138,6 +153,7 @@ func runSynth(ctx context.Context, sc synth.Scenario, f synthFlags) error {
 		lw := recording.NewRotatingWriter(layout.JujuLogFileFor(f.model), func() time.Time { return logTs })
 		for _, ll := range logs {
 			logTs = ll.Ts
+			span(ll.Ts)
 			if _, err := lw.WriteLine([]byte(ll.Text)); err != nil {
 				_ = lw.Close()
 				return fmt.Errorf("writing synth debug-log: %w", err)
@@ -163,15 +179,17 @@ func runSynth(ctx context.Context, sc synth.Scenario, f synthFlags) error {
 	}
 
 	man := recording.New("juju-lens", "synth", "", "synth-"+string(sc))
+	man.Started = first
 	man.Models = []recording.ModelInfo{{Name: f.model}}
 	man.AddSource(recording.SourceStatus{
 		Name:    "synth",
 		Kind:    "synth",
-		Started: time.Now().UTC(),
-		Stopped: time.Now().UTC(),
+		Started: first,
+		Stopped: last,
 		Records: 1,
 	})
 	man.Finalize(recording.EndReasonSynth)
+	man.Ended = last
 	if err := man.Save(layout.Root); err != nil {
 		return err
 	}

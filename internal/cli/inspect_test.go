@@ -1089,15 +1089,6 @@ func TestInspectTimeOfDayBounds(t *testing.T) {
 		return l
 	}
 	all := logs()
-	// The start the times of day are resolved against.
-	m, err := recording.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Started = all.Logs[0].TS.Truncate(time.Second)
-	if err := m.Save(dir); err != nil {
-		t.Fatal(err)
-	}
 
 	const layout = "15:04:05.000"
 	// Each row, copied from a listing as printed, is found again by
@@ -1404,6 +1395,63 @@ func TestInspectSummaryUnitStatus(t *testing.T) {
 	}
 }
 
+// A synthetic recording made without --start has the manifest times of its
+// data, not of the day it was made: a time of day copied from a listing finds
+// the same row, and what a status held lasts until the end of the data, not
+// until now.
+func TestInspectSynthManifestTimes(t *testing.T) {
+	for _, sc := range []synth.Scenario{synth.ScenarioOps, synth.ScenarioTrivial} {
+		t.Run(string(sc), func(t *testing.T) {
+			dir := t.TempDir()
+			if err := runSynth(context.Background(), sc, synthFlags{output: dir, model: "default"}); err != nil {
+				t.Fatal(err)
+			}
+			m, err := recording.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := m.Started.Format("2006-01-02"); got != "2026-07-03" || !m.Ended.After(m.Started) || m.Ended.Sub(m.Started) > time.Hour {
+				t.Errorf("manifest %v → %v, want the day and the hour of the default start", m.Started, m.Ended)
+			}
+			if s := m.Sources[0]; !s.Started.Equal(m.Started) || !s.Stopped.Equal(m.Ended) {
+				t.Errorf("source %v → %v, want the manifest's %v → %v", s.Started, s.Stopped, m.Started, m.Ended)
+			}
+
+			out, _, err := runInspect(t, "events", dir, "--json", "--limit", "0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var evs inspect.EventList
+			if err := json.Unmarshal([]byte(out), &evs); err != nil || len(evs.Events) == 0 {
+				t.Fatalf("events: %v, %s", err, out)
+			}
+			at := evs.Events[len(evs.Events)-1].TS.UTC().Format("15:04:05.000")
+			out, _, err = runInspect(t, "events", dir, "--json", "--since", at, "--until", at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got inspect.EventList
+			if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Events) == 0 {
+				t.Errorf("events --since %s --until %[1]s found nothing: %v\n%s", at, err, out)
+			}
+
+			out, _, err = runInspect(t, "status", dir, "--json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var st inspect.StatusList
+			if err := json.Unmarshal([]byte(out), &st); err != nil || len(st.Last) == 0 {
+				t.Fatalf("status: %v, %s", err, out)
+			}
+			for _, l := range st.Last {
+				if l.HeldMS > time.Hour.Milliseconds() {
+					t.Errorf("%s held %d ms, want within the recording's hour", l.Entity, l.HeldMS)
+				}
+			}
+		})
+	}
+}
+
 // timelineRecording is the ops recording with what it lacks of the other two
 // kinds of row: a status-set under the errored update-status hook of
 // otelcol/1, and log lines of three levels from two units, one without a
@@ -1427,15 +1475,6 @@ func timelineRecording(t *testing.T) (dir string, hook inspect.EventRow) {
 	root := ev.OpsSpans[0]
 	src.Close()
 
-	// The start the times of day are resolved against.
-	m, err := recording.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Started = hook.TS.Truncate(time.Second)
-	if err := m.Save(dir); err != nil {
-		t.Fatal(err)
-	}
 	db, err := index.Open(recording.NewLayout(dir).IndexDB())
 	if err != nil {
 		t.Fatal(err)
