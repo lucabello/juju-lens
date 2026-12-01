@@ -16,6 +16,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lucabello/juju-lens/internal/recording"
@@ -239,6 +240,12 @@ var schema = []string{
 // viewer.
 type DB struct {
 	sql *sql.DB
+
+	// stmts holds the prepared form of the statements the write path runs
+	// once per row, so the SQL is parsed once per connection and not once
+	// per row.
+	mu    sync.Mutex
+	stmts map[string]*sql.Stmt
 }
 
 // Open opens an existing index or creates a new one at path. It sets pragmas
@@ -275,7 +282,7 @@ func Open(path string) (*DB, error) {
 			}
 		}
 	}
-	d := &DB{sql: db}
+	d := &DB{sql: db, stmts: map[string]*sql.Stmt{}}
 	if err := d.setMeta("schema_version", fmt.Sprintf("%d", SchemaVersion)); err != nil {
 		_ = d.Close()
 		return nil, err
@@ -305,7 +312,51 @@ func StoredSchemaVersion(path string) (version int, ok bool) {
 }
 
 // Close releases the underlying database handle.
-func (d *DB) Close() error { return d.sql.Close() }
+func (d *DB) Close() error {
+	d.mu.Lock()
+	for _, st := range d.stmts {
+		_ = st.Close()
+	}
+	clear(d.stmts)
+	d.mu.Unlock()
+	return d.sql.Close()
+}
+
+// prepared returns the prepared statement for query, preparing it on first
+// use. A statement prepared on the pool is prepared again on each connection
+// that runs it, and not otherwise.
+func (d *DB) prepared(query string) (*sql.Stmt, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if st, ok := d.stmts[query]; ok {
+		return st, nil
+	}
+	st, err := d.sql.Prepare(query)
+	if err != nil {
+		return nil, err
+	}
+	d.stmts[query] = st
+	return st, nil
+}
+
+// exec is sql.DB.Exec through the prepared statement of query.
+func (d *DB) exec(query string, args ...any) (sql.Result, error) {
+	st, err := d.prepared(query)
+	if err != nil {
+		return nil, err
+	}
+	return st.Exec(args...)
+}
+
+// scan runs the single-row query with args through its prepared statement and
+// scans the row into dest, as sql.DB.QueryRow(...).Scan does.
+func (d *DB) scan(query string, args []any, dest ...any) error {
+	st, err := d.prepared(query)
+	if err != nil {
+		return err
+	}
+	return st.QueryRow(args...).Scan(dest...)
+}
 
 // SQL exposes the wrapped database. Prefer the typed helpers below when
 // possible; SQL is here so tests and later milestones can add queries
@@ -327,10 +378,10 @@ func (d *DB) UpsertModelWithUUID(name, uuid string) (int64, error) {
 	// Fast path: try to fetch the id first.
 	var id int64
 	var existing sql.NullString
-	err := d.sql.QueryRow(`SELECT id, uuid FROM models WHERE name = ?`, name).Scan(&id, &existing)
+	err := d.scan(`SELECT id, uuid FROM models WHERE name = ?`, []any{name}, &id, &existing)
 	if err == nil {
 		if uuid != "" && !existing.Valid {
-			if _, uerr := d.sql.Exec(`UPDATE models SET uuid = ? WHERE id = ?`, uuid, id); uerr != nil {
+			if _, uerr := d.exec(`UPDATE models SET uuid = ? WHERE id = ?`, uuid, id); uerr != nil {
 				return 0, uerr
 			}
 		}
@@ -340,13 +391,13 @@ func (d *DB) UpsertModelWithUUID(name, uuid string) (int64, error) {
 		return 0, err
 	}
 	if uuid != "" {
-		res, err := d.sql.Exec(`INSERT INTO models(name, uuid) VALUES (?, ?)`, name, uuid)
+		res, err := d.exec(`INSERT INTO models(name, uuid) VALUES (?, ?)`, name, uuid)
 		if err != nil {
 			return 0, err
 		}
 		return res.LastInsertId()
 	}
-	res, err := d.sql.Exec(`INSERT INTO models(name) VALUES (?)`, name)
+	res, err := d.exec(`INSERT INTO models(name) VALUES (?)`, name)
 	if err != nil {
 		return 0, err
 	}
@@ -365,7 +416,7 @@ func (d *DB) InsertSpan(row recording.SpanRow) error {
 	if err != nil {
 		return fmt.Errorf("marshal attrs: %w", err)
 	}
-	_, err = d.sql.Exec(
+	_, err = d.exec(
 		`INSERT INTO spans(span_id, trace_id, parent_span_id, model_id,
 		                   ts_start, ts_end, name, service, unit, app,
 		                   hook, relation, status, status_msg,
@@ -430,18 +481,18 @@ func (d *DB) insertSnapshot(model string, ts time.Time, kind, scope, bodyJSON, o
 	}
 	sum := contentHash(bodyJSON)
 	var last sql.NullString
-	err = d.sql.QueryRow(
+	err = d.scan(
 		`SELECT content_hash FROM snapshots
 		  WHERE model_id = ? AND scope = ?
 		  ORDER BY ts DESC, id DESC LIMIT 1`,
-		modelID, scope).Scan(&last)
+		[]any{modelID, scope}, &last)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if last.Valid && last.String == sum {
 		return nil // unchanged since the last snapshot for this scope: skip
 	}
-	_, err = d.sql.Exec(
+	_, err = d.exec(
 		`INSERT INTO snapshots(model_id, ts, kind, scope, body_json, content_hash, origin, producing_span_id)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		modelID, ts.UnixNano(), kind, scope, bodyJSON, sum, origin, producingSpanID,
@@ -468,7 +519,7 @@ func (d *DB) InsertLog(rec recording.LogRecord) error {
 	if source == "" {
 		source = "debug-log"
 	}
-	_, err = d.sql.Exec(
+	_, err = d.exec(
 		`INSERT INTO log_records(model_id, ts, source, entity, unit, level, module,
 		                         body, trace_id, span_id, raw_file, raw_line)
 		 VALUES (?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),

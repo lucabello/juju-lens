@@ -30,51 +30,52 @@ func (d *DB) InsertUnitResources(r recording.UnitResources) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, s := range r.Samples {
-		var anon, file, kernel, shmem, high, maxEv, oom, oomKill sql.NullInt64
-		if m := s.MemStat; m != nil {
-			anon, file = nullInt(m.AnonBytes), nullInt(m.FileBytes)
-			kernel, shmem = nullInt(m.KernelBytes), nullInt(m.ShmemBytes)
-		}
-		if e := s.MemEvents; e != nil {
-			high, maxEv, oom, oomKill = nullInt(e.High), nullInt(e.Max), nullInt(e.OOM), nullInt(e.OOMKill)
-		}
-		_, err := tx.Exec(`INSERT INTO resource_samples(model_id, host, unit, container, ts,
-		        cpu_usec, cpu_user_usec, cpu_sys_usec, throttled_usec, mem_bytes, mem_peak_bytes, mem_max_bytes,
-		        io_read_bytes, io_write_bytes, cpu_stall_usec, mem_stall_usec, io_stall_usec,
-		        mem_anon_bytes, mem_file_bytes, mem_kernel_bytes, mem_shmem_bytes,
-		        mem_high_events, mem_max_events, mem_oom_events, mem_oom_kill_events, error)
-		    VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), ?, ?, ?, ?, ?,
-		        ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-			ids[s.Model], s.Host, s.Unit, s.Container, s.TS.UnixNano(),
-			s.CPUUsec, s.CPUUserUsec, s.CPUSysUsec, s.ThrottledUsec, s.MemBytes, s.MemPeakBytes, s.MemMaxBytes,
-			s.IOReadBytes, s.IOWriteBytes, s.CPUStallUsec, s.MemStallUsec, s.IOStallUsec,
-			anon, file, kernel, shmem, high, maxEv, oom, oomKill, s.Error)
-		if err != nil {
-			return fmt.Errorf("insert resource sample: %w", err)
-		}
+	if err := insertRows(tx, `INSERT INTO resource_samples(model_id, host, unit, container, ts,
+	        cpu_usec, cpu_user_usec, cpu_sys_usec, throttled_usec, mem_bytes, mem_peak_bytes, mem_max_bytes,
+	        io_read_bytes, io_write_bytes, cpu_stall_usec, mem_stall_usec, io_stall_usec,
+	        mem_anon_bytes, mem_file_bytes, mem_kernel_bytes, mem_shmem_bytes,
+	        mem_high_events, mem_max_events, mem_oom_events, mem_oom_kill_events, error)
+	    VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), NULLIF(?, 0), ?, ?, ?, ?, ?,
+	        ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
+		len(r.Samples), func(i int) []any {
+			s := r.Samples[i]
+			var anon, file, kernel, shmem, high, maxEv, oom, oomKill sql.NullInt64
+			if m := s.MemStat; m != nil {
+				anon, file = nullInt(m.AnonBytes), nullInt(m.FileBytes)
+				kernel, shmem = nullInt(m.KernelBytes), nullInt(m.ShmemBytes)
+			}
+			if e := s.MemEvents; e != nil {
+				high, maxEv, oom, oomKill = nullInt(e.High), nullInt(e.Max), nullInt(e.OOM), nullInt(e.OOMKill)
+			}
+			return []any{
+				ids[s.Model], s.Host, s.Unit, s.Container, s.TS.UnixNano(),
+				s.CPUUsec, s.CPUUserUsec, s.CPUSysUsec, s.ThrottledUsec, s.MemBytes, s.MemPeakBytes, s.MemMaxBytes,
+				s.IOReadBytes, s.IOWriteBytes, s.CPUStallUsec, s.MemStallUsec, s.IOStallUsec,
+				anon, file, kernel, shmem, high, maxEv, oom, oomKill, s.Error}
+		}); err != nil {
+		return fmt.Errorf("insert resource sample: %w", err)
 	}
-	for _, s := range r.Disks {
-		_, err := tx.Exec(`INSERT INTO disk_samples(model_id, host, unit, ts, path, size_bytes, used_bytes, avail_bytes)
-		    VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?)`,
-			ids[s.Model], s.Host, s.Unit, s.TS.UnixNano(), s.Path, s.SizeBytes, s.UsedBytes, s.AvailBytes)
-		if err != nil {
-			return fmt.Errorf("insert disk sample: %w", err)
-		}
+	if err := insertRows(tx, `INSERT INTO disk_samples(model_id, host, unit, ts, path, size_bytes, used_bytes, avail_bytes)
+	    VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?)`,
+		len(r.Disks), func(i int) []any {
+			s := r.Disks[i]
+			return []any{ids[s.Model], s.Host, s.Unit, s.TS.UnixNano(), s.Path, s.SizeBytes, s.UsedBytes, s.AvailBytes}
+		}); err != nil {
+		return fmt.Errorf("insert disk sample: %w", err)
 	}
-	for _, c := range r.Changes {
-		var ready sql.NullInt64
-		if !c.ReadyTime.IsZero() {
-			ready = sql.NullInt64{Int64: c.ReadyTime.UnixNano(), Valid: true}
-		}
-		_, err := tx.Exec(`INSERT INTO pebble_changes(model_id, host, unit, container, change_id, kind, summary, status, err, ts_spawn, ts_ready)
-		    VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
-		    ON CONFLICT(model_id, host, container, change_id) DO UPDATE SET
-		        status = excluded.status, err = excluded.err, ts_ready = excluded.ts_ready`,
-			ids[c.Model], c.Host, c.Unit, c.Container, c.ID, c.Kind, c.Summary, c.Status, c.Err, c.Spawn.UnixNano(), ready)
-		if err != nil {
-			return fmt.Errorf("insert pebble change: %w", err)
-		}
+	if err := insertRows(tx, `INSERT INTO pebble_changes(model_id, host, unit, container, change_id, kind, summary, status, err, ts_spawn, ts_ready)
+	    VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
+	    ON CONFLICT(model_id, host, container, change_id) DO UPDATE SET
+	        status = excluded.status, err = excluded.err, ts_ready = excluded.ts_ready`,
+		len(r.Changes), func(i int) []any {
+			c := r.Changes[i]
+			var ready sql.NullInt64
+			if !c.ReadyTime.IsZero() {
+				ready = sql.NullInt64{Int64: c.ReadyTime.UnixNano(), Valid: true}
+			}
+			return []any{ids[c.Model], c.Host, c.Unit, c.Container, c.ID, c.Kind, c.Summary, c.Status, c.Err, c.Spawn.UnixNano(), ready}
+		}); err != nil {
+		return fmt.Errorf("insert pebble change: %w", err)
 	}
 	return tx.Commit()
 }
