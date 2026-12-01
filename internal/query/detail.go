@@ -138,31 +138,33 @@ const topStacks = 5
 // resolveModel picks the model an export focuses on: the explicitly named
 // one, the only one when there's exactly one, or an error listing the
 // available names when the choice is ambiguous. There is no interactive
-// picker here — export is meant to be scriptable.
-func resolveModel(db *index.DB, name string) (index.Model, error) {
+// picker here — export is meant to be scriptable. multi reports whether the
+// recording holds more than one model.
+func resolveModel(db *index.DB, name string) (m index.Model, multi bool, err error) {
 	models, err := db.Models()
 	if err != nil {
-		return index.Model{}, fmt.Errorf("listing models: %w", err)
+		return index.Model{}, false, fmt.Errorf("listing models: %w", err)
 	}
 	if len(models) == 0 {
-		return index.Model{}, fmt.Errorf("recording has no indexed models (run `juju-lens index`?)")
+		return index.Model{}, false, fmt.Errorf("recording has no indexed models (run `juju-lens index`?)")
 	}
+	multi = len(models) > 1
 	if name == "" {
 		if len(models) == 1 {
-			return models[0], nil
+			return models[0], false, nil
 		}
 		names := make([]string, len(models))
 		for i, m := range models {
 			names[i] = m.Name
 		}
-		return index.Model{}, fmt.Errorf("recording has multiple models (%s); pass --model", strings.Join(names, ", "))
+		return index.Model{}, true, fmt.Errorf("recording has multiple models (%s); pass --model", strings.Join(names, ", "))
 	}
 	for _, m := range models {
 		if m.Name == name {
-			return m, nil
+			return m, multi, nil
 		}
 	}
-	return index.Model{}, fmt.Errorf("no model named %q in this recording", name)
+	return index.Model{}, multi, fmt.Errorf("no model named %q in this recording", name)
 }
 
 // unitSet turns --unit values into a lookup set.

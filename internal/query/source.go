@@ -18,6 +18,7 @@ type Source struct {
 	Model     index.Model
 
 	db       *index.DB
+	multi    bool // the recording holds more than one model
 	spans    []recording.SpanRow
 	spanByID map[string]recording.SpanRow
 	events   []narrative.Event
@@ -36,7 +37,7 @@ func OpenSource(dir, model string) (*Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening index (run `juju-lens index %s`): %w", dir, err)
 	}
-	mm, err := resolveModel(db, model)
+	mm, multi, err := resolveModel(db, model)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -50,6 +51,7 @@ func OpenSource(dir, model string) (*Source, error) {
 		Recording: RecordingInfo{Dir: dir, Controller: man.Controller.Name, AttachMode: man.AttachMode, Exported: man.Exported, Started: man.Started, Ended: man.Ended},
 		Model:     mm,
 		db:        db,
+		multi:     multi,
 		spans:     spans,
 		spanByID:  make(map[string]recording.SpanRow, len(spans)),
 		ops:       narrative.NewOpsIndex(spans),
@@ -62,6 +64,17 @@ func OpenSource(dir, model string) (*Source, error) {
 	appStatusBySpan, _ := db.StatusBySpan(mm.ID, string(index.KindAppStatus))
 	s.events = narrative.BuildEventsWithStatus(spans, databagSpans, narrative.StatusMapFromSnapshots(unitStatusBySpan, appStatusBySpan))
 	return s, nil
+}
+
+// ModelFlag is " --model <name>" when the recording holds more than one model,
+// for the commands a report suggests running next: without it they fail with
+// "recording has multiple models". It is empty for a single-model recording,
+// where the flag is not needed.
+func (s *Source) ModelFlag() string {
+	if !s.multi {
+		return ""
+	}
+	return " --model " + s.Model.Name
 }
 
 // Close releases the index.

@@ -46,6 +46,8 @@ type EventList struct {
 	Total     int        `json:"total"`
 	Skip      int        `json:"skip,omitempty"`
 	Events    []EventRow `json:"events"`
+
+	modelFlag string // " --model <name>" when the recording has several, for the next commands
 }
 
 // ListEvents runs q against src.
@@ -81,7 +83,7 @@ func ListEvents(src *query.Source, q EventsQuery) (EventList, error) {
 	lo, hi := q.bounds(len(events))
 	list := EventList{
 		Recording: src.Recording.Dir, Model: src.Model.Name, Sort: q.Sort,
-		Total: len(events), Skip: lo, Events: []EventRow{},
+		Total: len(events), Skip: lo, Events: []EventRow{}, modelFlag: src.ModelFlag(),
 	}
 	for _, ev := range events[lo:hi] {
 		list.Events = append(list.Events, EventRow{
@@ -117,10 +119,10 @@ func (l EventList) WriteText(w io.Writer, rec string, p Page) {
 	}
 	if len(l.Events) > 0 {
 		first := l.Events[0]
-		fmt.Fprintf(w, "next: juju-lens inspect event %s %s\n", rec, first.SpanID)
+		fmt.Fprintf(w, "next: juju-lens inspect event %s%s %s\n", rec, l.modelFlag, first.SpanID)
 		for _, r := range l.Events {
 			if r.Profiled {
-				fmt.Fprintf(w, "      juju-lens inspect profile %s --span %s\n", rec, r.SpanID)
+				fmt.Fprintf(w, "      juju-lens inspect profile %s%s --span %s\n", rec, l.modelFlag, r.SpanID)
 				break
 			}
 		}

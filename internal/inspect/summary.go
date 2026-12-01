@@ -37,6 +37,8 @@ type Summary struct {
 
 	rec   string
 	scope string // the scope flags, for the next commands
+	logs  string // those of them logs takes: it can't filter by --name or --fail
+	model string // " --model <name>" when the recording has several
 }
 
 // Summarize describes the events sc picks in src.
@@ -52,7 +54,7 @@ func Summarize(src *query.Source, rec string, sc Scope) (*Summary, error) {
 	s := &Summary{
 		Recording: src.Recording.Dir, Model: src.Model.Name, Controller: src.Recording.Controller,
 		AttachMode: src.Recording.AttachMode, Partial: src.Recording.Exported, Started: src.Recording.Started, Ended: src.Recording.Ended,
-		Events: len(events), LogLines: len(logs), Outcomes: map[string]int{}, Slowest: []EventRow{}, rec: rec, scope: sc.flags(),
+		Events: len(events), LogLines: len(logs), Outcomes: map[string]int{}, Slowest: []EventRow{}, rec: rec, scope: sc.flags(), logs: sc.logFlags(), model: src.ModelFlag(),
 	}
 	by := map[string]*UnitSummary{}
 	for _, ev := range events {
@@ -139,11 +141,11 @@ func (s *Summary) WriteText(w io.Writer) {
 			fmt.Fprintf(w, "  %s  %-14s %-30s %s  span %s\n", r.TS.UTC().Format("15:04:05.000"), dash(r.Unit), r.Name, cpuCell(r.HookCost), r.SpanID)
 		}
 	}
-	fmt.Fprintf(w, "\nnext: juju-lens inspect events %s%s --fail problem\n", s.rec, s.scope)
+	fmt.Fprintf(w, "\nnext: juju-lens inspect events %s%s%s --fail problem\n", s.rec, s.model, s.scope)
 	if len(s.Costliest) > 0 {
-		fmt.Fprintf(w, "      juju-lens inspect costs %s%s\n", s.rec, s.scope)
+		fmt.Fprintf(w, "      juju-lens inspect costs %s%s%s\n", s.rec, s.model, s.scope)
 	}
-	fmt.Fprintf(w, "      juju-lens inspect logs %s --level error,warning\n", s.rec)
+	fmt.Fprintf(w, "      juju-lens inspect logs %s%s%s --level error,warning\n", s.rec, s.model, s.logs)
 }
 
 func outcomeWords(o map[string]int) string {

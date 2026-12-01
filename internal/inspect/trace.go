@@ -54,7 +54,8 @@ type TraceReport struct {
 	Total      int            `json:"total_rows"`
 	Rows       []TraceRowJSON `json:"rows"`
 
-	rec string
+	rec  string
+	flag string // " --model <name>" when the recording has several, for the next command
 }
 
 // TraceOf builds the trace of ev.
@@ -69,7 +70,7 @@ func TraceOf(src *query.Source, rec string, ev narrative.Event, q TraceQuery) (*
 	rep := &TraceReport{
 		Recording: src.Recording.Dir, Model: src.Model.Name, SpanID: ev.SpanID, Unit: ev.Unit, Event: ev.Summary,
 		Attempt: q.Attempt, Attempts: attempts, Process: hook,
-		DurationMS: ms(tr.To.Sub(tr.From)), ImportMS: tr.ImportMS, Rows: []TraceRowJSON{}, rec: rec,
+		DurationMS: ms(tr.To.Sub(tr.From)), ImportMS: tr.ImportMS, Rows: []TraceRowJSON{}, rec: rec, flag: src.ModelFlag(),
 	}
 	limit := q.Limit
 	if limit == 0 {
@@ -158,7 +159,7 @@ func (t *TraceReport) WriteText(w io.Writer) {
 	if t.Attempts > 1 {
 		fmt.Fprintf(w, "\nthe hook ran in %d processes; --attempt N shows another\n", t.Attempts)
 	}
-	fmt.Fprintf(w, "next: juju-lens inspect memory %s %s\n", t.rec, t.SpanID)
+	fmt.Fprintf(w, "next: juju-lens inspect memory %s%s %s\n", t.rec, t.flag, t.SpanID)
 }
 
 // WriteJSON prints the trace as JSON.

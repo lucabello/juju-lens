@@ -49,8 +49,9 @@ type MemoryReport struct {
 	Jumps        []MemoryJump `json:"jumps,omitempty"`
 	LimitReached []string     `json:"limit_events,omitempty"`
 
-	rec string
-	m   *narrative.Memory
+	rec  string
+	flag string // " --model <name>" when the recording has several, for the next command
+	m    *narrative.Memory
 }
 
 // MemoryOf reads the memory around ev. It fails, saying what to do, for a
@@ -66,7 +67,7 @@ func MemoryOf(src *query.Source, rec string, ev narrative.Event) (*MemoryReport,
 	r := &MemoryReport{
 		Recording: src.Recording.Dir, Model: src.Model.Name, SpanID: ev.SpanID, Unit: ev.Unit, Event: ev.Summary,
 		Host: m.Host, HookStart: m.HookStart, HookEnd: m.HookEnd, PeakBytes: m.Peak, PeakExact: m.PeakExact,
-		rec: rec, m: m,
+		rec: rec, flag: src.ModelFlag(), m: m,
 	}
 	if pts := m.RSS.Points; len(pts) > 0 {
 		row := MemoryRow{Name: "hook process", BeforeBytes: pts[0].Total, AfterBytes: pts[len(pts)-1].Total}
@@ -209,7 +210,7 @@ func (r *MemoryReport) WriteText(w io.Writer) {
 	for _, l := range r.LimitReached {
 		fmt.Fprintf(w, "\nthe %s.\n", l)
 	}
-	fmt.Fprintf(w, "\nnext: juju-lens inspect profile %s --span %s --metric mem tree\n", r.rec, r.SpanID)
+	fmt.Fprintf(w, "\nnext: juju-lens inspect profile %s%s --span %s --metric mem tree\n", r.rec, r.flag, r.SpanID)
 }
 
 // WriteJSON prints the report as JSON.

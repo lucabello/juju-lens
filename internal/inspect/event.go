@@ -71,7 +71,7 @@ func WriteEvent(w io.Writer, src *query.Source, ev narrative.Event, recDir strin
 		fmt.Fprintln(w)
 	}
 	if len(d.Costs) > 0 || len(d.TopStacks) > 0 {
-		fmt.Fprintf(w, "next: juju-lens inspect profile %s --span %s\n", recDir, ev.SpanID)
+		fmt.Fprintf(w, "next: juju-lens inspect profile %s%s --span %s\n", recDir, src.ModelFlag(), ev.SpanID)
 	}
 	return nil
 }

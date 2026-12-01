@@ -734,3 +734,113 @@ func TestInspectEmptyScopes(t *testing.T) {
 		t.Errorf("stacks view doesn't say how many it left out: %v\n%s", err, stacks)
 	}
 }
+
+// nextLines are the commands a report suggests: the "next:" line and the
+// lines that continue it.
+func nextLines(out string) []string {
+	var cmds []string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "juju-lens inspect") && (strings.HasPrefix(l, "next:") || strings.HasPrefix(strings.TrimSpace(l), "juju-lens inspect")) {
+			cmds = append(cmds, l)
+		}
+	}
+	return cmds
+}
+
+// A recording of several models can't be read without --model, so every
+// command a report suggests carries the model the report was about; with one
+// model the suggestions stay as they were.
+func TestInspectNextCommandsCarryTheModel(t *testing.T) {
+	dir := fixtureRecording(t, "cost-k8s")
+	var list inspect.EventList
+	out, _, err := runInspect(t, "events", dir, "--json", "--name", "config-changed")
+	if err != nil || json.Unmarshal([]byte(out), &list) != nil || len(list.Events) == 0 {
+		t.Fatalf("events: %v %s", err, out)
+	}
+	model, id := list.Model, list.Events[0].SpanID
+	someProfiled := ""
+	for _, e := range list.Events {
+		if e.Profiled {
+			someProfiled = e.SpanID
+			break
+		}
+	}
+	if someProfiled == "" {
+		t.Fatal("the fixture has no profiled hook")
+	}
+
+	cmds := map[string][]string{
+		"events":  {"events", dir},
+		"event":   {"event", dir, someProfiled},
+		"costs":   {"costs", dir},
+		"memory":  {"memory", dir, id},
+		"trace":   {"trace", dir, id},
+		"summary": {"summary", dir, "--unit", list.Events[0].Unit, "--since", "2000-01-01T00:00:00Z"},
+		"top":     {"profile", dir},
+		"span":    {"profile", dir, "--span", someProfiled},
+	}
+	single := map[string]string{}
+	for name, args := range cmds {
+		out, _, err := runInspect(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(nextLines(out)) == 0 {
+			t.Fatalf("%s prints no next: line:\n%s", name, out)
+		}
+		if strings.Contains(out, "--model") {
+			t.Errorf("%s, one model, mentions --model:\n%s", name, out)
+		}
+		single[name] = out
+	}
+
+	db, err := index.Open(recording.NewLayout(dir).IndexDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertModel("other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range cmds {
+		out, _, err := runInspect(t, append(args, "--model", model)...)
+		if err != nil {
+			t.Fatalf("%s with two models: %v", name, err)
+		}
+		for _, l := range nextLines(out) {
+			if !strings.Contains(l, " --model "+model) {
+				t.Errorf("%s: next command lacks --model %s: %s", name, model, l)
+			}
+		}
+		if got, want := len(nextLines(out)), len(nextLines(single[name])); got != want {
+			t.Errorf("%s: %d next commands with two models, %d with one", name, got, want)
+		}
+	}
+	// Following a suggestion works as pasted.
+	out, _, err = runInspect(t, "summary", dir, "--model", model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range nextLines(out) {
+		args := strings.Fields(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(l, "next:")), "juju-lens inspect"))
+		if _, _, err := runInspect(t, args...); err != nil {
+			t.Errorf("%q: %v", l, err)
+		}
+	}
+}
+
+// summary's logs suggestion filters like the others, by --unit and the time
+// window; --name and --fail are not logs flags and stay out.
+func TestInspectSummaryLogsNextCarriesTheScope(t *testing.T) {
+	dir := opsRecording(t)
+	out, _, err := runInspect(t, "summary", dir, "--unit", "otelcol/1", "--since", "2000-01-01T00:00:00Z", "--until", "2100-01-01T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "juju-lens inspect logs " + dir + " --unit otelcol/1 --since 2000-01-01T00:00:00Z --until 2100-01-01T00:00:00Z --level error,warning"
+	if !strings.Contains(out, want) {
+		t.Errorf("want %q in:\n%s", want, out)
+	}
+}

@@ -52,6 +52,8 @@ type CostList struct {
 	Total     int       `json:"total"`
 	Skip      int       `json:"skip,omitempty"`
 	Costs     []CostRow `json:"costs"`
+
+	modelFlag string // " --model <name>" when the recording has several, for the next commands
 }
 
 // SumCosts runs q against src.
@@ -81,7 +83,7 @@ func SumCosts(src *query.Source, q CostsQuery) (CostList, error) {
 		unprof int
 	}
 	groups := map[string]*acc{}
-	list := CostList{Recording: src.Recording.Dir, Model: src.Model.Name, By: q.By, Sort: q.Sort, Costs: []CostRow{}}
+	list := CostList{Recording: src.Recording.Dir, Model: src.Model.Name, By: q.By, Sort: q.Sort, Costs: []CostRow{}, modelFlag: src.ModelFlag()}
 	for _, ev := range events {
 		costs := src.SpanCosts(ev)
 		if len(costs) == 0 {
@@ -171,7 +173,7 @@ func (l CostList) WriteText(w io.Writer, rec string, p Page) {
 	fmt.Fprintln(w, p.more(len(l.Costs), l.Total, "groups"))
 	fmt.Fprintln(w, "CPU and memory come from the stack samples of the charm's code in each span, with what the span called; time importing Python modules before ops starts is not in them")
 	if len(l.Costs) > 0 && l.Costs[0].ExampleSpan != "" {
-		fmt.Fprintf(w, "next: juju-lens inspect profile %s --span %s\n", rec, l.Costs[0].ExampleSpan)
+		fmt.Fprintf(w, "next: juju-lens inspect profile %s%s --span %s\n", rec, l.modelFlag, l.Costs[0].ExampleSpan)
 	}
 }
 

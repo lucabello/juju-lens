@@ -120,7 +120,7 @@ func OpenProfile(src *query.Source, rec string, q ProfileQuery) (*ProfileView, e
 			return nil, err
 		}
 		v.events = 1
-		v.scopeFl = " --span " + q.Span
+		v.scopeFl = " --span " + q.Span + src.ModelFlag()
 	} else {
 		events, err := q.Scope.Events(src)
 		if err != nil {
@@ -131,7 +131,7 @@ func OpenProfile(src *query.Source, rec string, q ProfileQuery) (*ProfileView, e
 		}
 		v.events = len(events)
 		v.scope = fmt.Sprintf("%d %s", len(events), plural(len(events), "event", "events"))
-		v.scopeFl = q.Scope.flags()
+		v.scopeFl = q.Scope.flags() + src.ModelFlag()
 		if d := q.Scope.describe(); d != "" {
 			v.scope += " (" + d + ")"
 		}
@@ -161,6 +161,11 @@ func (sc Scope) flags() string {
 		fmt.Fprintf(&b, " --until %s", sc.Until.UTC().Format("2006-01-02T15:04:05Z"))
 	}
 	return b.String()
+}
+
+// logFlags is flags() less --name and --fail, which logs has no use for.
+func (sc Scope) logFlags() string {
+	return Scope{Units: sc.Units, Since: sc.Since, Until: sc.Until}.flags()
 }
 
 func (sc Scope) describe() string {
