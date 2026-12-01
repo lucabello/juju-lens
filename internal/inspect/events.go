@@ -104,7 +104,7 @@ func (l EventList) WriteText(w io.Writer, rec string, p Page) {
 		fmt.Fprintln(tw, "TIME (UTC)\tUNIT\tEVENT\tOUTCOME\tDURATION\tCPU\tMEMORY TAKEN\tSPAN")
 		for _, r := range l.Events {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-				r.TS.UTC().Format("15:04:05.000"), dash(r.Unit), r.Name, r.Fail, durMS(float64(r.DurationMS)),
+				r.TS.UTC().Format("15:04:05.000"), dash(r.Unit), r.Name, outcomeLabel(r.Fail), durMS(float64(r.DurationMS)),
 				cpuCell(r.HookCost), memCell(r.HookCost), r.SpanID)
 		}
 		tw.Flush()

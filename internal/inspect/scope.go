@@ -18,13 +18,23 @@ import (
 type Scope struct {
 	Units []string  // a unit ("grafana/0") or an application ("grafana")
 	Names []string  // part of the event name, such as "config-changed"; case doesn't matter
-	Fail  []string  // a fail state, or "problem" for any but "none"
+	Fail  []string  // a fail state ("clean" is "none"), or "problem" for any but "none"
 	Since time.Time // events from this time on
 	Until time.Time // events up to this time
 }
 
 // FailStates are the values Scope.Fail takes besides "problem".
-var FailStates = []string{"none", "errored", "retried", "interrupted", "rpc-warn", "lost-continue"}
+var FailStates = []string{"none", "clean", "errored", "retried", "interrupted", "rpc-warn", "lost-continue"}
+
+// outcomeLabel is how the text output names a hook's fail state. A hook with
+// none was not flagged failed or retried, which says nothing about an exit
+// code; "none" in the text reads as unknown.
+func outcomeLabel(fail string) string {
+	if fail == "none" {
+		return "clean"
+	}
+	return fail
+}
 
 func oneOf(v string, set []string) bool {
 	for _, s := range set {
@@ -58,7 +68,7 @@ func (sc Scope) Events(src *query.Source) ([]narrative.Event, error) {
 		}
 		if len(sc.Fail) > 0 {
 			f := ev.Fail.String()
-			if !oneOf(f, sc.Fail) && !(oneOf("problem", sc.Fail) && f != "none") {
+			if !oneOf(f, sc.Fail) && !(f == "none" && oneOf("clean", sc.Fail)) && !(oneOf("problem", sc.Fail) && f != "none") {
 				continue
 			}
 		}

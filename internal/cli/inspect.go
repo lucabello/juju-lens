@@ -62,7 +62,7 @@ func (f *scopeFlags) add(cmd *cobra.Command) {
 	fl.StringVar(&f.model, "model", "", "the model to read (required if the recording has more than one)")
 	fl.StringArrayVar(&f.units, "unit", nil, "only this unit or application (repeatable)")
 	fl.StringArrayVar(&f.names, "name", nil, "only events whose name contains this, such as config-changed (repeatable)")
-	fl.StringArrayVar(&f.fail, "fail", nil, "only events that ended this way: problem (any but none), errored, retried, interrupted or none (repeatable)")
+	fl.StringArrayVar(&f.fail, "fail", nil, "only events that ended this way: problem (any but none), errored, retried, interrupted or none, also written clean (repeatable)")
 	fl.StringVar(&f.since, "since", "", "RFC3339 lower time bound")
 	fl.StringVar(&f.until, "until", "", "RFC3339 upper time bound")
 }

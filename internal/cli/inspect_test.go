@@ -76,6 +76,48 @@ func TestInspectEventsFiltersAndRanks(t *testing.T) {
 	}
 }
 
+// A hook not flagged failed or retried reads "clean" in text, which would
+// otherwise show "none" as if the outcome were unknown. JSON and --fail none
+// keep their documented value, and --fail clean is the same filter.
+func TestInspectCleanOutcome(t *testing.T) {
+	dir := opsRecording(t)
+	total := func(args ...string) (n int, fails map[string]bool) {
+		out, _, err := runInspect(t, append([]string{"events", dir, "--json"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list inspect.EventList
+		if err := json.Unmarshal([]byte(out), &list); err != nil {
+			t.Fatal(err)
+		}
+		fails = map[string]bool{}
+		for _, e := range list.Events {
+			fails[e.Fail] = true
+		}
+		return list.Total, fails
+	}
+	nNone, failsNone := total("--fail", "none")
+	nClean, failsClean := total("--fail", "clean")
+	if nNone == 0 || nNone != nClean || len(failsNone) != 1 || !failsNone["none"] || !failsClean["none"] {
+		t.Errorf("--fail none: %d %v, --fail clean: %d %v; want the same hooks, each with fail %q", nNone, failsNone, nClean, failsClean, "none")
+	}
+
+	text, _, err := runInspect(t, "events", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, " clean ") || strings.Contains(text, " none ") {
+		t.Errorf("events text should say clean, not none:\n%s", text)
+	}
+	sum, _, err := runInspect(t, "summary", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sum, "clean ") || strings.Contains(sum, "none ") {
+		t.Errorf("summary text should say clean, not none:\n%s", sum)
+	}
+}
+
 // A list says how much it left out and how to see the rest, and what to run
 // next, so an agent that reads only its output finds the way on.
 func TestInspectEventsBoundsItsOutput(t *testing.T) {

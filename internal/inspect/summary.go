@@ -154,7 +154,7 @@ func outcomeWords(o map[string]int) string {
 	seen := map[string]bool{}
 	for _, k := range order {
 		if n := o[k]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d", k, n))
+			parts = append(parts, fmt.Sprintf("%s %d", outcomeLabel(k), n))
 		}
 		seen[k] = true
 	}

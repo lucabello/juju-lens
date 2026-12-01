@@ -167,7 +167,7 @@ These flags pick events, and are shared by `events`, `costs`, `profile` and `dif
 | `--model` | the only model | The model to read. Required when the recording has more than one. |
 | `--unit` | all | Only this unit or application. Repeatable. |
 | `--name` | all | Only events whose name contains this, ignoring case, such as `config-changed`. Repeatable. |
-| `--fail` | all | Only events that ended this way: `none`, `errored`, `retried`, `interrupted`, `rpc-warn` (a hook that closed, with an RPC error in it), `lost-continue` (a hook that closed but whose closing marker is missing), or `problem` for any but `none`. `interrupted`, `rpc-warn` and `lost-continue` need the agents' RPCs (`--attach host`). Repeatable. |
+| `--fail` | all | Only events that ended this way: `none` (also written `clean`: the hook was not flagged failed, retried or interrupted; text output says `clean`, and `--json` says `none`), `errored`, `retried`, `interrupted`, `rpc-warn` (a hook that closed, with an RPC error in it), `lost-continue` (a hook that closed but whose closing marker is missing), or `problem` for any but `none`. `interrupted`, `rpc-warn` and `lost-continue` need the agents' RPCs (`--attach host`). Repeatable. |
 | `--since`, `--until` | none | RFC 3339 time bounds, which include events at the given time. |
 
 Where a flag is repeatable here or in the commands below (`--unit`, `--name`, `--fail`, `--grep`), repeated values are alternatives, and an event or line must match every flag you give.

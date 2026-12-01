@@ -24,7 +24,7 @@ juju-lens inspect summary ./rec
 ```text
 recording ./rec, model expt, controller k8s
 captured 2026-11-11 17:54:31 → 18:03:18 UTC, recorded with --attach unit
-135 events, 531 log lines; ended: retried 4, none 131
+135 events, 531 log lines; ended: retried 4, clean 131
 
 units:
   alertmanager/0      21 events, 1 not clean
@@ -45,7 +45,7 @@ The list shows each event's duration, CPU, and the memory its stacks saw taken, 
 
 ```text
 TIME (UTC)    UNIT       EVENT           OUTCOME  DURATION  CPU    MEMORY TAKEN  SPAN
-23:25:58.352  otelcol/0  config-changed  none     3.9s      137ms  37MB          e39d3d6c60330477
+23:25:58.352  otelcol/0  config-changed  clean    3.9s      137ms  37MB          e39d3d6c60330477
 
 1 event
 next: juju-lens inspect event ./rec e39d3d6c60330477
