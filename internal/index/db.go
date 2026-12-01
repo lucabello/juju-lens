@@ -706,6 +706,35 @@ func (d *DB) Models() ([]Model, error) {
 	return out, rows.Err()
 }
 
+// ModelStat is how much of a recording one model holds.
+type ModelStat struct {
+	Spans int // spans of any kind
+	Units int // distinct units the spans ran in
+}
+
+// ModelStats returns each model's span and unit counts by model id. A model
+// with no spans is present with zeros.
+func (d *DB) ModelStats() (map[int64]ModelStat, error) {
+	rows, err := d.sql.Query(`SELECT m.id, COUNT(s.span_id), COUNT(DISTINCT NULLIF(s.unit,''))
+		FROM models m LEFT JOIN spans s ON s.model_id = m.id GROUP BY m.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]ModelStat{}
+	for rows.Next() {
+		var (
+			id int64
+			st ModelStat
+		)
+		if err := rows.Scan(&id, &st.Spans, &st.Units); err != nil {
+			return nil, err
+		}
+		out[id] = st
+	}
+	return out, rows.Err()
+}
+
 // Spans returns every span in the given model, ordered by start time.
 // Passing 0 as modelID returns all spans across all models.
 func (d *DB) Spans(modelID int64) ([]recording.SpanRow, error) {

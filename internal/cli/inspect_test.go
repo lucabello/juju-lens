@@ -747,6 +747,61 @@ func nextLines(out string) []string {
 	return cmds
 }
 
+// With several models and no --model, the error lists each one with its span
+// and unit counts, so the model under test can be told from the controller's;
+// a model with no spans is listed with zeros.
+func TestInspectMultiModelErrorListsCounts(t *testing.T) {
+	dir := opsRecording(t)
+	db, err := index.Open(recording.NewLayout(dir).IndexDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultID, err := db.UpsertModel("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultSpans, err := db.Spans(defaultID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultUnits := map[string]bool{}
+	for _, sp := range defaultSpans {
+		if sp.Unit != "" {
+			defaultUnits[sp.Unit] = true
+		}
+	}
+	base := defaultSpans[0].Start
+	// Three spans in two units, and one with no unit that counts as a span only.
+	for i, unit := range []string{"app/0", "app/0", "app/1", ""} {
+		err := db.InsertSpan(recording.SpanRow{
+			TraceID: "aa", SpanID: "0" + strconv.Itoa(i+1), Model: "controller",
+			Start: base, End: base.Add(1), Name: "rpc", Unit: unit,
+			Attrs: map[string]string{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.UpsertModel("empty"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = runInspect(t, "summary", dir)
+	if err == nil {
+		t.Fatal("no --model on a multi-model recording succeeded")
+	}
+	want := "recording has multiple models: " +
+		"controller (4 spans, 2 units), " +
+		"default (" + strconv.Itoa(len(defaultSpans)) + " spans, " + strconv.Itoa(len(defaultUnits)) + " units), " +
+		"empty (0 spans, 0 units); pass --model"
+	if err.Error() != want {
+		t.Errorf("error = %q\nwant    %q", err, want)
+	}
+}
+
 // A recording of several models can't be read without --model, so every
 // command a report suggests carries the model the report was about; with one
 // model the suggestions stay as they were.

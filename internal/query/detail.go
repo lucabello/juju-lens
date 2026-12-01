@@ -137,9 +137,9 @@ const topStacks = 5
 
 // resolveModel picks the model an export focuses on: the explicitly named
 // one, the only one when there's exactly one, or an error listing the
-// available names when the choice is ambiguous. There is no interactive
-// picker here — export is meant to be scriptable. multi reports whether the
-// recording holds more than one model.
+// available models, with their span and unit counts, when the choice is
+// ambiguous. There is no interactive picker here — export is meant to be
+// scriptable. multi reports whether the recording holds more than one model.
 func resolveModel(db *index.DB, name string) (m index.Model, multi bool, err error) {
 	models, err := db.Models()
 	if err != nil {
@@ -153,11 +153,16 @@ func resolveModel(db *index.DB, name string) (m index.Model, multi bool, err err
 		if len(models) == 1 {
 			return models[0], false, nil
 		}
-		names := make([]string, len(models))
-		for i, m := range models {
-			names[i] = m.Name
+		stats, err := db.ModelStats()
+		if err != nil {
+			return index.Model{}, true, fmt.Errorf("counting models' spans: %w", err)
 		}
-		return index.Model{}, true, fmt.Errorf("recording has multiple models (%s); pass --model", strings.Join(names, ", "))
+		descs := make([]string, len(models))
+		for i, m := range models {
+			st := stats[m.ID]
+			descs[i] = fmt.Sprintf("%s (%d spans, %d units)", m.Name, st.Spans, st.Units)
+		}
+		return index.Model{}, true, fmt.Errorf("recording has multiple models: %s; pass --model", strings.Join(descs, ", "))
 	}
 	for _, m := range models {
 		if m.Name == name {
