@@ -12,7 +12,7 @@ Every list is bounded, says how much it left out (`--skip`, `--limit`), and ends
 ## Path
 
 1. `juju-lens inspect summary <recording>`: when it was taken, how many events each unit ran and how they ended, the slowest events, the hooks with the most CPU. A recording with several models needs `--model`.
-2. Pick the hooks: `juju-lens inspect events <recording> --fail problem` for hooks that errored or retried; `--sort cpu`, `--sort mem` or `--sort duration` to rank; `--unit`, `--name config-changed`, `--since`, `--until` to narrow. Each line ends with a span ID.
+2. Pick the hooks: `juju-lens inspect events <recording> --fail problem` for hooks that errored or retried; `--sort cpu`, `--sort mem` or `--sort duration` to rank; `--unit`, `--name config-changed`, `--since`, `--until` to narrow (RFC 3339, or a time of day as listings print it, such as `11:08:38.250`, UTC). Each line ends with a span ID.
 3. Sum over hooks: `juju-lens inspect costs <recording>` adds up charm init and observers by observer (the default), `--by event`, `--by unit` or `--by app`, sorted by `--sort cpu`, `mem` or `duration`.
 4. Go into one hook with its span ID:
    - `juju-lens inspect event <recording> <span-id>`: why it failed, what it did, its heaviest stacks.

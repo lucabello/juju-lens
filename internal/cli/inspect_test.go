@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lucabello/juju-lens/internal/index"
 	"github.com/lucabello/juju-lens/internal/inspect"
@@ -995,5 +996,131 @@ func TestInspectSummaryLogsNextCarriesTheScope(t *testing.T) {
 	want := "juju-lens inspect logs " + dir + " --unit otelcol/1 --since 2000-01-01T00:00:00Z --until 2100-01-01T00:00:00Z --level error,warning"
 	if !strings.Contains(out, want) {
 		t.Errorf("want %q in:\n%s", want, out)
+	}
+}
+
+// recordingStartedAt is an empty recording directory whose manifest says it
+// started at the given time, enough for a time of day to be resolved against.
+func recordingStartedAt(t *testing.T, started string) string {
+	t.Helper()
+	dir := t.TempDir()
+	m := recording.New("juju-lens", "test", "", "ctrl")
+	var err error
+	if m.Started, err = time.Parse(time.RFC3339, started); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestParseWhen(t *testing.T) {
+	dir := recordingStartedAt(t, "2026-10-22T23:59:58.400Z")
+	at := func(s string) time.Time {
+		t.Helper()
+		v, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct {
+		v    string
+		end  bool
+		want time.Time
+	}{
+		{"2026-10-22T11:08:38Z", false, at("2026-10-22T11:08:38Z")},
+		{"2026-10-22T11:08:38Z", true, at("2026-10-22T11:08:38Z")},
+		{"", true, time.Time{}},
+		{"23:59:59", false, at("2026-10-22T23:59:59Z")},
+		{"23:59:58", false, at("2026-10-22T23:59:58Z")},
+		// Before the start, so past midnight.
+		{"00:00:01.250", false, at("2026-10-23T00:00:01.25Z")},
+		{"00:00:00", false, at("2026-10-23T00:00:00Z")},
+		{"23:59:57.999", false, at("2026-10-23T23:59:57.999Z")},
+		// An upper bound reaches the end of what it names.
+		{"23:59:59.250", true, at("2026-10-22T23:59:59.250999999Z")},
+		{"23:59:59.5", true, at("2026-10-22T23:59:59.599999999Z")},
+		{"23:59:59", true, at("2026-10-22T23:59:59.999999999Z")},
+		{"00:00:01.250", true, at("2026-10-23T00:00:01.250999999Z")},
+	} {
+		got, err := parseWhen("until", c.v, dir, c.end)
+		if err != nil || !got.Equal(c.want) {
+			t.Errorf("parseWhen(%q, end=%v) = %v, %v; want %v", c.v, c.end, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"yesterday", "11:08", "25:00:00", "11:08:38 UTC", "2026-10-22"} {
+		_, err := parseWhen("since", bad, dir, false)
+		if err == nil || !strings.Contains(err.Error(), "--since") || !strings.Contains(err.Error(), "want RFC3339 (2026-10-22T11:08:38Z) or a time of day as printed in listings, 11:08:38[.000] UTC") {
+			t.Errorf("parseWhen(%q): %v", bad, err)
+		}
+	}
+}
+
+func TestInspectTimeOfDayBounds(t *testing.T) {
+	dir := t.TempDir()
+	if err := runSynth(context.Background(), synth.ScenarioTrivial, synthFlags{output: dir, model: "default", startTime: "2026-10-22T10:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	logs := func(args ...string) inspect.LogList {
+		t.Helper()
+		out, _, err := runInspect(t, append([]string{"logs", dir, "--json", "--limit", "0"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l inspect.LogList
+		if err := json.Unmarshal([]byte(out), &l); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	all := logs()
+	// The start the times of day are resolved against.
+	m, err := recording.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Started = all.Logs[0].TS.Truncate(time.Second)
+	if err := m.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	const layout = "15:04:05.000"
+	// Each row, copied from a listing as printed, is found again by
+	// --since and --until with its own time, even when its time has more
+	// than a millisecond in it.
+	for _, row := range all.Logs {
+		printed := row.TS.UTC().Format(layout)
+		got := logs("--since", printed, "--until", printed)
+		found := false
+		for _, r := range got.Logs {
+			if r.TS.UTC().Format(layout) != printed {
+				t.Errorf("--since/--until %s returned a line printed %s", printed, r.TS.UTC().Format(layout))
+			}
+			found = found || r.TS.Equal(row.TS)
+		}
+		if !found {
+			t.Errorf("--until %s lacks the line printed with that time: %+v", printed, got.Logs)
+		}
+	}
+	last := all.Logs[len(all.Logs)-1].TS.UTC()
+	if got := logs("--until", last.Format(layout)); got.Total != all.Total {
+		t.Errorf("--until the last line's printed time: %d of %d lines", got.Total, all.Total)
+	}
+	if got := logs("--since", last.Format("15:04:05")); got.Total == 0 || got.Total == all.Total {
+		t.Errorf("--since %s: %d of %d lines", last.Format("15:04:05"), got.Total, all.Total)
+	}
+	if around := logs("--around", last.Format(layout), "--window", "1ms"); around.Total == 0 {
+		t.Errorf("--around the last line's printed time found nothing")
+	}
+
+	// The summary and events take them too, and a bad value is refused
+	// naming the forms.
+	if _, _, err := runInspect(t, "summary", dir, "--since", last.Format(layout)); err != nil {
+		t.Errorf("summary --since a time of day: %v", err)
+	}
+	if _, _, err := runInspect(t, "events", dir, "--until", "soon"); err == nil || !strings.Contains(err.Error(), "time of day as printed in listings") {
+		t.Errorf("events --until soon: %v", err)
 	}
 }

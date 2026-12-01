@@ -65,8 +65,8 @@ func (f *scopeFlags) add(cmd *cobra.Command) {
 	fl.StringArrayVar(&f.units, "unit", nil, "only this unit or application (repeatable)")
 	fl.StringArrayVar(&f.names, "name", nil, "only events whose name contains this, such as config-changed (repeatable)")
 	fl.StringArrayVar(&f.fail, "fail", nil, "only events that ended this way: problem (any but none), errored, retried, interrupted or none, also written clean (repeatable)")
-	fl.StringVar(&f.since, "since", "", "RFC3339 lower time bound")
-	fl.StringVar(&f.until, "until", "", "RFC3339 upper time bound")
+	fl.StringVar(&f.since, "since", "", "RFC3339 or time of day (11:08:38[.000] UTC) lower time bound")
+	fl.StringVar(&f.until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
 }
 
 func joinValues(v []string) string {
@@ -80,20 +80,59 @@ func joinValues(v []string) string {
 	return s
 }
 
-func (f *scopeFlags) scope() (inspect.Scope, error) {
+// scope is the scope the flags pick in the recording at rec, whose date a
+// time of day without one is on.
+func (f *scopeFlags) scope(rec string) (inspect.Scope, error) {
 	sc := inspect.Scope{Units: f.units, Names: f.names, Fail: f.fail}
 	var err error
-	if f.since != "" {
-		if sc.Since, err = time.Parse(time.RFC3339, f.since); err != nil {
-			return sc, fmt.Errorf("--since: %w", err)
-		}
+	if sc.Since, err = parseWhen("since", f.since, rec, false); err != nil {
+		return sc, err
 	}
-	if f.until != "" {
-		if sc.Until, err = time.Parse(time.RFC3339, f.until); err != nil {
-			return sc, fmt.Errorf("--until: %w", err)
-		}
+	if sc.Until, err = parseWhen("until", f.until, rec, true); err != nil {
+		return sc, err
 	}
 	return sc, sc.Validate()
+}
+
+// parseWhen reads the value of a time flag: RFC 3339, or a time of day as the
+// listings print it, HH:MM:SS[.mmm] UTC, which is on the date the recording at
+// rec started, or the day after if that would be before it started (a
+// recording that crosses midnight). An empty v is the zero time. An upper
+// bound (end) given as a time of day reaches the end of the second or
+// fraction of a second it names, so that --until includes the row the listing
+// printed with that time.
+func parseWhen(flag, v, rec string, end bool) (time.Time, error) {
+	if v == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t, nil
+	}
+	tod, err := time.Parse("15:04:05", v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--%s: %q: want RFC3339 (2026-10-22T11:08:38Z) or a time of day as printed in listings, 11:08:38[.000] UTC", flag, v)
+	}
+	m, err := recording.Load(rec)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--%s: %q is a time of day, which needs the recording's start date: %w", flag, v, err)
+	}
+	started := m.Started.UTC()
+	day := started.Truncate(24 * time.Hour)
+	t := day.Add(time.Duration(tod.Hour())*time.Hour + time.Duration(tod.Minute())*time.Minute +
+		time.Duration(tod.Second())*time.Second + time.Duration(tod.Nanosecond()))
+	if t.Before(started.Truncate(time.Second)) {
+		t = t.Add(24 * time.Hour)
+	}
+	if end {
+		unit := time.Second
+		if i := strings.IndexAny(v, ".,"); i >= 0 {
+			for range len(v) - i - 1 {
+				unit /= 10
+			}
+		}
+		t = t.Add(unit - 1)
+	}
+	return t, nil
 }
 
 // openInspect indexes the recording at dir if it needs it, and opens it.
@@ -178,7 +217,7 @@ and says how to see more.`,
   juju-lens inspect events ./rec --fail problem`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sc, err := sf.scope()
+			sc, err := sf.scope(args[0])
 			if err != nil {
 				return err
 			}
@@ -289,7 +328,7 @@ only the charm (charm), the charm and ops (ops), or all of it.`,
 				q.Function = args[2]
 			}
 			var err error
-			if q.Scope, err = sf.scope(); err != nil {
+			if q.Scope, err = sf.scope(args[0]); err != nil {
 				return err
 			}
 			if q.Metric, err = inspect.ParseMetric(metric); err != nil {
@@ -489,16 +528,13 @@ instead of the first --limit, for what happened last.`,
 			q := inspect.LogsQuery{Page: inspect.Page{Limit: limit, Skip: skip, Last: last}, Units: units, Levels: levels, Grep: grep, GrepRegex: grepRe,
 				Source: source, Span: span, Window: window, Width: width}
 			var err error
-			parse := func(flag, v string) (t time.Time) {
-				if v == "" || err != nil {
-					return
-				}
-				if t, err = time.Parse(time.RFC3339, v); err != nil {
-					err = fmt.Errorf("--%s: %w", flag, err)
+			parse := func(flag, v string, end bool) (t time.Time) {
+				if err == nil {
+					t, err = parseWhen(flag, v, args[0], end)
 				}
 				return
 			}
-			q.Since, q.Until = parse("since", since), parse("until", until)
+			q.Since, q.Until = parse("since", since, false), parse("until", until, true)
 			if around != "" && span != "" {
 				return fmt.Errorf("--around and --span can't be combined: --span is the hook's own time, with --window around it")
 			}
@@ -506,7 +542,7 @@ instead of the first --limit, for what happened last.`,
 				return fmt.Errorf("--window needs --around or --span")
 			}
 			if around != "" {
-				at := parse("around", around)
+				at := parse("around", around, false)
 				w := window
 				if w == 0 {
 					w = 5 * time.Second
@@ -541,9 +577,9 @@ instead of the first --limit, for what happened last.`,
 	f.StringArrayVar(&grep, "grep", nil, "only lines containing this text, ignoring case: a substring match, not a regular expression (repeatable)")
 	f.StringArrayVar(&grepRe, "grep-regex", nil, "only lines matching this regular expression, ignoring case, such as 'revision|store|snap'; can't be combined with --grep (repeatable)")
 	f.StringVar(&source, "source", "", "only this source: debug-log, k8s or journal")
-	f.StringVar(&since, "since", "", "RFC3339 lower time bound")
-	f.StringVar(&until, "until", "", "RFC3339 upper time bound")
-	f.StringVar(&around, "around", "", "RFC3339 time: the lines within --window of it (5s by default)")
+	f.StringVar(&since, "since", "", "RFC3339 or time of day (11:08:38[.000] UTC) lower time bound")
+	f.StringVar(&until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
+	f.StringVar(&around, "around", "", "RFC3339 or time of day (11:08:38[.000] UTC): the lines within --window of it (5s by default)")
 	f.DurationVar(&window, "window", 0, "with --around, how far either side; with --span, how far around the hook (2s by default)")
 	f.StringVar(&span, "span", "", "the lines about this event, by span id")
 	f.IntVar(&width, "width", 0, "cut each line's text at this many characters (240 by default)")
@@ -574,7 +610,7 @@ CPU. Narrow it with --unit, --since and --until.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sf := scopeFlags{units: units, since: since, until: until}
-			sc, err := sf.scope()
+			sc, err := sf.scope(args[0])
 			if err != nil {
 				return err
 			}
@@ -597,8 +633,8 @@ CPU. Narrow it with --unit, --since and --until.`,
 	f := cmd.Flags()
 	f.StringVar(&model, "model", "", "the model to read (required if the recording has more than one)")
 	f.StringArrayVar(&units, "unit", nil, "only this unit or application (repeatable)")
-	f.StringVar(&since, "since", "", "RFC3339 lower time bound")
-	f.StringVar(&until, "until", "", "RFC3339 upper time bound")
+	f.StringVar(&since, "since", "", "RFC3339 or time of day (11:08:38[.000] UTC) lower time bound")
+	f.StringVar(&until, "until", "", "RFC3339 or time of day (11:08:38[.000] UTC) upper time bound")
 	f.BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }
@@ -633,7 +669,11 @@ changes. --metric, --detail and --order are as for 'inspect profile'.`,
   juju-lens inspect diff ./rec --span-a 7bfdb120d1995d97 --span-b 5ea2a76a77e2a8be`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sc, err := sf.scope()
+			scA, err := sf.scope(args[0])
+			if err != nil {
+				return err
+			}
+			scB, err := sf.scope(args[len(args)-1])
 			if err != nil {
 				return err
 			}
@@ -644,7 +684,7 @@ changes. --metric, --detail and --order are as for 'inspect profile'.`,
 			if q.Detail, err = inspect.ParseDetail(detail); err != nil {
 				return err
 			}
-			a, b := inspect.Side{Label: args[0], Scope: sc, Span: spanA}, inspect.Side{Label: args[len(args)-1], Scope: sc, Span: spanB}
+			a, b := inspect.Side{Label: args[0], Scope: scA, Span: spanA}, inspect.Side{Label: args[len(args)-1], Scope: scB, Span: spanB}
 			if len(args) == 1 && (spanA == "" || spanB == "") {
 				return fmt.Errorf("with one recording, diff needs --span-a and --span-b: the two hooks to compare")
 			}
@@ -706,7 +746,7 @@ starts isn't counted. Sort by cpu, mem or duration.`,
   juju-lens inspect costs ./rec --unit grafana --name relation-changed`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			sc, err := sf.scope()
+			sc, err := sf.scope(args[0])
 			if err != nil {
 				return err
 			}
