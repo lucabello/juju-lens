@@ -37,6 +37,7 @@ func runInspect(t *testing.T, args ...string) (stdout, stderr string, err error)
 }
 
 func TestInspectEventsFiltersAndRanks(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 
 	var list inspect.EventList
@@ -76,6 +77,7 @@ func TestInspectEventsFiltersAndRanks(t *testing.T) {
 // otherwise show "none" as if the outcome were unknown. JSON and --fail none
 // keep their documented value, and --fail clean is the same filter.
 func TestInspectCleanOutcome(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	total := func(args ...string) (n int, fails map[string]bool) {
 		out, _, err := runInspect(t, append([]string{"events", dir, "--json"}, args...)...)
@@ -117,6 +119,7 @@ func TestInspectCleanOutcome(t *testing.T) {
 // A list says how much it left out and how to see the rest, and what to run
 // next, so an agent that reads only its output finds the way on.
 func TestInspectEventsBoundsItsOutput(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	out, _, err := runInspect(t, "events", dir, "--limit", "2", "--skip", "1")
 	if err != nil {
@@ -133,6 +136,7 @@ func TestInspectEventsBoundsItsOutput(t *testing.T) {
 }
 
 func TestInspectRejectsValuesThatMatchNothing(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	for _, tc := range [][]string{
 		{"events", dir, "--fail", "broken"},
@@ -148,6 +152,7 @@ func TestInspectRejectsValuesThatMatchNothing(t *testing.T) {
 }
 
 func TestInspectEventSectionsAndInnerSpans(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	var list inspect.EventList
 	out, _, _ := runInspect(t, "events", dir, "--json", "--sort", "cpu", "--limit", "1")
@@ -188,6 +193,7 @@ func TestInspectEventSectionsAndInnerSpans(t *testing.T) {
 }
 
 func TestInspectProfileViews(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 
 	var top inspect.ProfileJSON
@@ -236,6 +242,7 @@ func TestInspectProfileViews(t *testing.T) {
 // A hook without samples says why there is no profile, rather than printing
 // an empty table.
 func TestInspectProfileWithoutSamples(t *testing.T) {
+	t.Parallel()
 	dir := synthRecording(t, synth.ScenarioTrivial, "")
 	_, _, err := runInspect(t, "profile", dir)
 	if err == nil || !strings.Contains(err.Error(), "--attach unit") {
@@ -246,6 +253,7 @@ func TestInspectProfileWithoutSamples(t *testing.T) {
 // inspect reads recordings the other commands would refuse: with no index,
 // or an index from an older juju-lens. It builds the index and says so.
 func TestInspectIndexesWhenNeeded(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	layout := recording.NewLayout(dir)
 
@@ -282,6 +290,7 @@ func TestInspectIndexesWhenNeeded(t *testing.T) {
 }
 
 func TestInspectLeavesALiveRecordersIndexAlone(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	layout := recording.NewLayout(dir)
 	db, err := index.Open(layout.IndexDB())
@@ -303,6 +312,7 @@ func TestInspectLeavesALiveRecordersIndexAlone(t *testing.T) {
 // A recording the user can't write to, with no index, can't be indexed in
 // place; the error says what to do instead of a bare permission error.
 func TestInspectExplainsAnUnwritableRecording(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root writes anywhere")
 	}
@@ -323,6 +333,7 @@ func TestInspectExplainsAnUnwritableRecording(t *testing.T) {
 // A packed recording is not read in place; the error says how to unpack it,
 // and other paths that are not recordings keep the plain message.
 func TestInspectHintsAtTarForAPackedRecording(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	for _, name := range []string{"rec.tar.gz", "rec.tgz"} {
 		path := filepath.Join(tmp, name)
@@ -377,6 +388,7 @@ func fixtureRecording(t *testing.T, name string) string {
 // The memory of a hook says how the process and the containers moved, and
 // names the observer and the code running at the biggest jump.
 func TestInspectMemoryNamesTheCodeThatTookIt(t *testing.T) {
+	t.Parallel()
 	dir := fixtureRecording(t, "cost-k8s")
 	var list inspect.EventList
 	out, _, err := runInspect(t, "events", dir, "--json", "--name", "config-changed")
@@ -422,6 +434,7 @@ func TestInspectMemoryNamesTheCodeThatTookIt(t *testing.T) {
 // A recording of the host side only has no memory readings; the error says
 // where they come from.
 func TestInspectMemoryWithoutUnitCapture(t *testing.T) {
+	t.Parallel()
 	dir := synthRecording(t, synth.ScenarioTrivial, "")
 	out, _, _ := runInspect(t, "events", dir, "--json", "--limit", "1")
 	var list inspect.EventList
@@ -436,6 +449,7 @@ func TestInspectMemoryWithoutUnitCapture(t *testing.T) {
 // The trace of a hook nests its spans and functions, leaves short rows out
 // unless asked, and says which process of a retried hook it shows.
 func TestInspectTrace(t *testing.T) {
+	t.Parallel()
 	dir := fixtureRecording(t, "cost-k8s")
 	var list inspect.EventList
 	out, _, _ := runInspect(t, "events", dir, "--json", "--name", "config-changed")
@@ -486,6 +500,7 @@ func TestInspectTrace(t *testing.T) {
 }
 
 func TestInspectLogsFiltersAndCorrelates(t *testing.T) {
+	t.Parallel()
 	dir := synthRecording(t, synth.ScenarioTrivial, "")
 	logs := func(args ...string) inspect.LogList {
 		t.Helper()
@@ -585,6 +600,7 @@ func TestInspectLogsFiltersAndCorrelates(t *testing.T) {
 }
 
 func TestInspectDiffNamesTheFunctionsThatChanged(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	diff := func(args ...string) inspect.Diff {
 		t.Helper()
@@ -633,6 +649,7 @@ func abs(v float64) float64 {
 }
 
 func TestInspectSummaryScopes(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	all, _, err := runInspect(t, "summary", dir)
 	if err != nil {
@@ -668,6 +685,7 @@ func TestInspectSummaryScopes(t *testing.T) {
 // Flags that can't be used together, or that mean nothing alone, are
 // refused instead of being ignored.
 func TestInspectRefusesFlagsThatWouldBeIgnored(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	var list inspect.EventList
 	out, _, _ := runInspect(t, "events", dir, "--json", "--limit", "1")
@@ -698,6 +716,7 @@ func TestInspectRefusesFlagsThatWouldBeIgnored(t *testing.T) {
 
 // costs adds up what the details files of the events say, grouped as asked.
 func TestInspectCostsSumTheHooks(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	src, err := query.OpenSource(dir, "default")
 	if err != nil {
@@ -760,6 +779,7 @@ func TestInspectCostsSumTheHooks(t *testing.T) {
 // The folded stacks hold every sampled stack, outermost frame first, with a
 // value that adds up to the profile's total for the metric, largest first.
 func TestInspectFoldedStacks(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	var pj inspect.ProfileJSON
 	pout, _, err := runInspect(t, "profile", dir, "--json", "--detail", "all", "--limit", "100000", "--metric", "cpu")
@@ -821,6 +841,7 @@ func TestInspectFoldedStacks(t *testing.T) {
 // An empty scope says so, and the next commands keep the scope; a list with
 // nothing in it is empty in JSON, not null.
 func TestInspectEmptyScopes(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	out, _, err := runInspect(t, "summary", dir, "--unit", "nosuch")
 	if err != nil || !strings.Contains(out, "scope: --unit nosuch") || !strings.Contains(out, "0 events, 0 log lines\n") || strings.Contains(out, "ended:") || !strings.Contains(out, "events "+dir+" --unit nosuch --fail problem") {
@@ -852,6 +873,7 @@ func nextLines(out string) []string {
 // and unit counts, so the model under test can be told from the controller's;
 // a model with no spans is listed with zeros.
 func TestInspectMultiModelErrorListsCounts(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	db, err := index.Open(recording.NewLayout(dir).IndexDB())
 	if err != nil {
@@ -907,6 +929,7 @@ func TestInspectMultiModelErrorListsCounts(t *testing.T) {
 // command a report suggests carries the model the report was about; with one
 // model the suggestions stay as they were.
 func TestInspectNextCommandsCarryTheModel(t *testing.T) {
+	t.Parallel()
 	dir := fixtureRecording(t, "cost-k8s")
 	var list inspect.EventList
 	out, _, err := runInspect(t, "events", dir, "--json", "--name", "config-changed")
@@ -990,6 +1013,7 @@ func TestInspectNextCommandsCarryTheModel(t *testing.T) {
 // summary's logs suggestion filters like the others, by --unit and the time
 // window; --name and --fail are not logs flags and stay out.
 func TestInspectSummaryLogsNextCarriesTheScope(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	out, _, err := runInspect(t, "summary", dir, "--unit", "otelcol/1", "--since", "2000-01-01T00:00:00Z", "--until", "2100-01-01T00:00:00Z")
 	if err != nil {
@@ -1018,6 +1042,7 @@ func recordingStartedAt(t *testing.T, started string) string {
 }
 
 func TestParseWhen(t *testing.T) {
+	t.Parallel()
 	dir := recordingStartedAt(t, "2026-10-22T23:59:58.400Z")
 	at := func(s string) time.Time {
 		t.Helper()
@@ -1061,6 +1086,7 @@ func TestParseWhen(t *testing.T) {
 }
 
 func TestInspectTimeOfDayBounds(t *testing.T) {
+	t.Parallel()
 	dir := synthRecording(t, synth.ScenarioTrivial, "2026-10-22T10:00:00Z")
 	logs := func(args ...string) inspect.LogList {
 		t.Helper()
@@ -1179,6 +1205,7 @@ func statusRecording(t *testing.T) string {
 // a status that repeats the one before, flags a status-set that failed, and
 // says what each unit ended with and for how long.
 func TestInspectStatusTimeline(t *testing.T) {
+	t.Parallel()
 	dir := statusRecording(t)
 	const long = "Missing relation: ingress. Integrate grafana with an ingress provider, then wait for it to publish its URL"
 
@@ -1278,6 +1305,7 @@ func TestInspectStatusTimeline(t *testing.T) {
 // unit blocked with every hook clean is visible, and points at status. A unit
 // with no status data prints as before. --until moves the end of the scope.
 func TestInspectSummaryUnitStatus(t *testing.T) {
+	t.Parallel()
 	dir := opsRecording(t)
 	var base inspect.Summary
 	out, _, err := runInspect(t, "summary", dir, "--json")
@@ -1386,6 +1414,7 @@ func TestInspectSummaryUnitStatus(t *testing.T) {
 // the same row, and what a status held lasts until the end of the data, not
 // until now.
 func TestInspectSynthManifestTimes(t *testing.T) {
+	t.Parallel()
 	for _, sc := range []synth.Scenario{synth.ScenarioOps, synth.ScenarioTrivial} {
 		t.Run(string(sc), func(t *testing.T) {
 			dir := synthRecording(t, sc, "")
@@ -1496,6 +1525,7 @@ func timelineRecording(t *testing.T) (dir string, hook inspect.EventRow) {
 // with its kind and unit, bounded like the other lists, with --level widening
 // the log lines, and with the times it prints accepted by --since and --until.
 func TestInspectTimeline(t *testing.T) {
+	t.Parallel()
 	dir, hook := timelineRecording(t)
 	timeline := func(args ...string) inspect.Timeline {
 		t.Helper()

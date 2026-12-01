@@ -75,6 +75,7 @@ func untar(t *testing.T, archive, dir string) []string {
 // An exported recording holds what can't be rebuilt, leaves the index out,
 // and reads back as the same recording after it is extracted.
 func TestExportPacksARecordingThatReadsBack(t *testing.T) {
+	t.Parallel()
 	src := filepath.Join(t.TempDir(), "my-capture")
 	synthRecordingAt(t, src, synth.ScenarioOps, "")
 	if err := os.WriteFile(filepath.Join(src, "recorder.log"), []byte("juju-lens: started\n"), 0o644); err != nil {
@@ -137,6 +138,7 @@ func TestExportPacksARecordingThatReadsBack(t *testing.T) {
 }
 
 func TestExportRefusesWhatItCannotPackWell(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	out := filepath.Join(t.TempDir(), "x.tar.gz")
 	if _, err := runExportCmd(t, dir, "-o", out); err == nil || !strings.Contains(err.Error(), "is this a juju-lens recording") {
@@ -163,6 +165,7 @@ func TestExportRefusesWhatItCannotPackWell(t *testing.T) {
 // A scoped export of a real-shaped recording holds the scope, says so in the
 // manifest, and inspect answers from it.
 func TestExportScopedToAUnitReadsBack(t *testing.T) {
+	t.Parallel()
 	src := opsRecording(t)
 	archive := filepath.Join(t.TempDir(), "unit.tar.gz")
 	if _, err := runExportCmd(t, src, "--unit", "otelcol/1", "-o", archive); err != nil {
@@ -198,8 +201,9 @@ func TestExportScopedToAUnitReadsBack(t *testing.T) {
 // window is listed with its first records missing, one the window ends in is
 // not shown as still running, and both say that the window cut them.
 func TestExportWindowCutsAreMarked(t *testing.T) {
+	t.Parallel()
 	src := opsRecording(t)
-	events := func(args ...string) map[string]inspect.EventRow {
+	events := func(t *testing.T, args ...string) map[string]inspect.EventRow {
 		t.Helper()
 		archive := filepath.Join(t.TempDir(), "w.tar.gz")
 		if _, err := runExportCmd(t, append([]string{src, "-o", archive}, args...)...); err != nil {
@@ -223,7 +227,7 @@ func TestExportWindowCutsAreMarked(t *testing.T) {
 		}
 		return m
 	}
-	detail := func(args []string, span string) string {
+	detail := func(t *testing.T, args []string, span string) string {
 		t.Helper()
 		archive := filepath.Join(t.TempDir(), "d.tar.gz")
 		if _, err := runExportCmd(t, append([]string{src, "-o", archive}, args...)...); err != nil {
@@ -239,27 +243,41 @@ func TestExportWindowCutsAreMarked(t *testing.T) {
 		return out
 	}
 
+	// Each export is read back on its own, so they run side by side.
 	// update-status of otelcol/0 ran 14:30:33.000 to 14:30:35.003.
 	since := []string{"--since", "2026-07-03T14:30:34Z"}
-	if _, ok := events(since...)["df695ee88b809b12"]; !ok {
-		t.Error("a hook that began before --since isn't listed")
-	}
-	if out := detail(since, "df695ee88b809b12"); !strings.Contains(out, "truncated") || !strings.Contains(out, "starts after it began") {
-		t.Errorf("a hook cut at its start isn't marked:\n%s", out)
-	}
+	t.Run("since lists the hook", func(t *testing.T) {
+		t.Parallel()
+		if _, ok := events(t, since...)["df695ee88b809b12"]; !ok {
+			t.Error("a hook that began before --since isn't listed")
+		}
+	})
+	t.Run("since marks the hook", func(t *testing.T) {
+		t.Parallel()
+		if out := detail(t, since, "df695ee88b809b12"); !strings.Contains(out, "truncated") || !strings.Contains(out, "starts after it began") {
+			t.Errorf("a hook cut at its start isn't marked:\n%s", out)
+		}
+	})
 	// config-changed of otelcol/0 ran 14:30:52.000 to 14:30:53.317.
-	until := []string{"--until", "2026-07-03T14:30:53Z"}
-	if out := detail(until, "f158f3b1b957b81d"); !strings.Contains(out, "truncated") || !strings.Contains(out, "ends before it did") || strings.Contains(out, "RUNNING") {
-		t.Errorf("a hook cut at its end isn't marked, or reads as running:\n%s", out)
-	}
+	t.Run("until marks the hook", func(t *testing.T) {
+		t.Parallel()
+		until := []string{"--until", "2026-07-03T14:30:53Z"}
+		if out := detail(t, until, "f158f3b1b957b81d"); !strings.Contains(out, "truncated") || !strings.Contains(out, "ends before it did") || strings.Contains(out, "RUNNING") {
+			t.Errorf("a hook cut at its end isn't marked, or reads as running:\n%s", out)
+		}
+	})
 	// A hook inside the window is as it was.
-	if out := detail([]string{"--since", "2026-07-03T14:30:00Z", "--until", "2026-07-03T15:00:00Z"}, "df695ee88b809b12"); strings.Contains(out, "truncated") {
-		t.Errorf("a hook the window doesn't cut is marked:\n%s", out)
-	}
+	t.Run("a window around the hook leaves it unmarked", func(t *testing.T) {
+		t.Parallel()
+		if out := detail(t, []string{"--since", "2026-07-03T14:30:00Z", "--until", "2026-07-03T15:00:00Z"}, "df695ee88b809b12"); strings.Contains(out, "truncated") {
+			t.Errorf("a hook the window doesn't cut is marked:\n%s", out)
+		}
+	})
 }
 
 // An archive without the value snapshots reads back: inspect needs neither.
 func TestExportWithoutValuesReadsBack(t *testing.T) {
+	t.Parallel()
 	src := opsRecording(t)
 	for _, f := range []string{"databags.json", "config.json"} {
 		p := filepath.Join(src, "raw", "status", "default", f)
