@@ -150,7 +150,11 @@ List the log lines about a hook, with `*` before the source of the ones the inde
 juju-lens inspect logs ./rec --span e39d3d6c60330477 --window 5s
 ```
 
-Filter logs further with `--unit`, `--level`, `--grep` and the time bounds.
+Filter logs further with `--unit`, `--level`, `--grep` and the time bounds. `--grep` finds lines containing a text, ignoring case; it is not a regular expression. For alternatives or a pattern, use `--grep-regex` instead:
+
+```bash
+juju-lens inspect logs ./rec --unit grafana/0 --grep-regex 'revision|store|snap'
+```
 
 ## Compare two hooks or two recordings
 

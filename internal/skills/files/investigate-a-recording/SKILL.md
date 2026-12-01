@@ -19,7 +19,7 @@ Every list is bounded, says how much it left out (`--skip`, `--limit`), and ends
    - `juju-lens inspect trace <recording> <span-id>`: what ran when, with the charm's functions under each span.
    - `juju-lens inspect memory <recording> <span-id>`: how memory moved around the hook, the biggest jumps and the observer and code running at each.
    - `juju-lens inspect profile <recording> --span <span-id>`: the functions the time went to; views `top` (default), `peek <function>`, `tree` and `stacks`; `--metric wall|cpu|mem`; `--detail charm` for the charm's own code only; `--order total` to rank by what a function called too.
-   - `juju-lens inspect logs <recording> --span <span-id>`: the log lines about the hook; filter logs by `--unit`, `--level`, `--grep`, `--since`, `--until`; `--last N` shows the final N lines, for what came last before a failure.
+   - `juju-lens inspect logs <recording> --span <span-id>`: the log lines about the hook; filter logs by `--unit`, `--level`, `--grep` (a case-insensitive substring, not a regex) or `--grep-regex` (a case-insensitive regular expression, such as `revision|store|snap`; not with `--grep`), `--since`, `--until`; `--last N` shows the final N lines, for what came last before a failure.
 5. Compare: `juju-lens inspect diff <recording> --span-a <id> --span-b <id>` for two hooks, or `juju-lens inspect diff <before> <after> --unit <u> --name <event>` for the same hook in two recordings.
 6. For a flame graph tool or `grep`: `juju-lens inspect profile <recording> --unit <u> stacks --folded`. The span of each stack is in its third field, so `grep` an observer's name in `--metric mem` output for the heaviest stacks of that observer across all hooks.
 

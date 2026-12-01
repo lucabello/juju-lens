@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -18,9 +19,12 @@ type LogsQuery struct {
 	Units  []string
 	Levels []string // DEBUG, INFO, WARNING, ERROR, ... ; case doesn't matter
 	Grep   []string // lines whose text contains one of these, ignoring case
-	Source string   // "debug-log", "k8s" or "journal"
-	Since  time.Time
-	Until  time.Time
+	// GrepRegex keeps the lines whose text matches one of these regular
+	// expressions, ignoring case. Use it instead of Grep, not with it.
+	GrepRegex []string
+	Source    string // "debug-log", "k8s" or "journal"
+	Since     time.Time
+	Until     time.Time
 	// Span narrows the lines to those correlated with this event, or span
 	// inside it, together with the same unit's lines within Window of the hook.
 	Span   string
@@ -69,6 +73,14 @@ func ListLogs(src *query.Source, q LogsQuery) (LogList, error) {
 	if q.Source != "" && q.Source != "debug-log" && q.Source != "k8s" && q.Source != "journal" {
 		return list, fmt.Errorf("unknown --source %q (want debug-log, k8s or journal)", q.Source)
 	}
+	var grepRegex []*regexp.Regexp
+	for _, expr := range q.GrepRegex {
+		re, err := regexp.Compile("(?i)" + expr)
+		if err != nil {
+			return list, fmt.Errorf("--grep-regex: %w", err)
+		}
+		grepRegex = append(grepRegex, re)
+	}
 	if q.Span != "" {
 		ev, _, err := FindEvent(src, src.Recording.Dir, q.Span)
 		if err != nil {
@@ -103,6 +115,9 @@ func ListLogs(src *query.Source, q LogsQuery) (LogList, error) {
 		if len(q.Grep) > 0 && !containsFold(r.Body, q.Grep) {
 			continue
 		}
+		if len(grepRegex) > 0 && !matchesAny(r.Body, grepRegex) {
+			continue
+		}
 		if q.Source != "" && r.Source != q.Source {
 			continue
 		}
@@ -120,6 +135,15 @@ func ListLogs(src *query.Source, q LogsQuery) (LogList, error) {
 		})
 	}
 	return list, nil
+}
+
+func matchesAny(s string, res []*regexp.Regexp) bool {
+	for _, re := range res {
+		if re.MatchString(s) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchedFor(span string, r index.LogRow) string {

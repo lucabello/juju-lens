@@ -521,6 +521,25 @@ func TestInspectLogsFiltersAndCorrelates(t *testing.T) {
 	if r := logs("--grep", "RECONCILING"); r.Total == 0 || !strings.Contains(r.Logs[0].Body, "Reconciling") {
 		t.Errorf("--grep ignoring case: %+v", r.Logs)
 	}
+	// --grep is text: `|` and `.*` are literal characters there.
+	if r := logs("--grep", "install|start"); r.Total != 0 {
+		t.Errorf("--grep install|start matched as a regex: %+v", r.Logs)
+	}
+	if r := logs("--grep-regex", "INSTALL|start"); r.Total != 3 {
+		t.Errorf("--grep-regex INSTALL|start: %d lines, want the two install hooks and the start hook: %+v", r.Total, r.Logs)
+	}
+	if r := logs("--grep", "ran.*hook"); r.Total != 0 {
+		t.Errorf("--grep ran.*hook matched as a regex: %+v", r.Logs)
+	}
+	if r := logs("--grep-regex", "ran.*hook"); r.Total == 0 {
+		t.Errorf("--grep-regex ran.*hook found nothing")
+	}
+	if _, _, err := runInspect(t, "logs", dir, "--grep", "a", "--grep-regex", "b"); err == nil || !strings.Contains(err.Error(), "--grep and --grep-regex") {
+		t.Errorf("--grep with --grep-regex: %v", err)
+	}
+	if _, _, err := runInspect(t, "logs", dir, "--grep-regex", "(unclosed"); err == nil || !strings.Contains(err.Error(), "--grep-regex") || !strings.Contains(err.Error(), "missing closing )") {
+		t.Errorf("invalid --grep-regex: %v", err)
+	}
 	if p := logs("--limit", "2", "--skip", "1"); len(p.Logs) != 2 || p.Skip != 1 || p.Logs[0].TS != all.Logs[1].TS {
 		t.Errorf("--limit 2 --skip 1: %+v", p)
 	}

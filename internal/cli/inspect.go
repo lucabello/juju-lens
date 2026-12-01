@@ -448,6 +448,7 @@ func newInspectLogsCmd() *cobra.Command {
 		units  []string
 		levels []string
 		grep   []string
+		grepRe []string
 		source string
 		since  string
 		until  string
@@ -465,7 +466,8 @@ func newInspectLogsCmd() *cobra.Command {
 		Short: "Log lines, by unit, level, text, time or event",
 		Long: `logs lists the log lines of a recording: 'juju debug-log', the workload
 containers' logs and the machines' journals, in time order. Filter by --unit,
---level, --grep (text, ignoring case) and --source, and by time with --since and
+--level, --grep (text, ignoring case) or --grep-regex (a regular expression,
+ignoring case) and --source, and by time with --since and
 --until, or --around a time with --window. --span an event id lists the lines
 the index tied to that event by its span id, marked *, and the same unit's lines
 within --window of the hook (2s by default). --last N lists the final N lines
@@ -481,7 +483,10 @@ instead of the first --limit, for what happened last.`,
 			if last > 0 && skip != 0 {
 				return fmt.Errorf("--last and --skip can't be combined: --last counts from the end, --skip from the start")
 			}
-			q := inspect.LogsQuery{Page: inspect.Page{Limit: limit, Skip: skip, Last: last}, Units: units, Levels: levels, Grep: grep,
+			if len(grep) > 0 && len(grepRe) > 0 {
+				return fmt.Errorf("--grep and --grep-regex can't be combined: --grep matches text, --grep-regex a regular expression")
+			}
+			q := inspect.LogsQuery{Page: inspect.Page{Limit: limit, Skip: skip, Last: last}, Units: units, Levels: levels, Grep: grep, GrepRegex: grepRe,
 				Source: source, Span: span, Window: window, Width: width}
 			var err error
 			parse := func(flag, v string) (t time.Time) {
@@ -533,7 +538,8 @@ instead of the first --limit, for what happened last.`,
 	f.StringVar(&model, "model", "", "the model to read (required if the recording has more than one)")
 	f.StringArrayVar(&units, "unit", nil, "only this unit, application, or entity such as machine-0 (repeatable)")
 	f.StringSliceVar(&levels, "level", nil, "only these levels, such as error,warning (DEBUG, INFO, WARNING, ERROR, ...)")
-	f.StringArrayVar(&grep, "grep", nil, "only lines containing this text, ignoring case (repeatable)")
+	f.StringArrayVar(&grep, "grep", nil, "only lines containing this text, ignoring case: a substring match, not a regular expression (repeatable)")
+	f.StringArrayVar(&grepRe, "grep-regex", nil, "only lines matching this regular expression, ignoring case, such as 'revision|store|snap'; can't be combined with --grep (repeatable)")
 	f.StringVar(&source, "source", "", "only this source: debug-log, k8s or journal")
 	f.StringVar(&since, "since", "", "RFC3339 lower time bound")
 	f.StringVar(&until, "until", "", "RFC3339 upper time bound")
