@@ -217,3 +217,17 @@ func TestUnitOnlyHookEventsCarryTheirProcesses(t *testing.T) {
 		}
 	}
 }
+
+// TestToolLabelStatusSetInFull: a status-set message is what an operator
+// reads a trace for, so it is not cut; other tool labels keep the cap.
+func TestToolLabelStatusSetInFull(t *testing.T) {
+	msg := "Could not determine revision for snap nginx: the store did not answer within the time allowed"
+	set := &OpsNode{Name: "status-set", Attrs: map[string]string{"status": "blocked", "message": msg}}
+	if got, want := toolLabel(set), `status-set blocked "`+msg+`"`; got != want {
+		t.Errorf("status-set label = %q, want %q", got, want)
+	}
+	long := &OpsNode{Name: "relation-get", Attrs: map[string]string{"args": `["` + strings.Repeat("x", 100) + `"]`}}
+	if got := []rune(toolLabel(long)); len(got) != 60 {
+		t.Errorf("relation-get label is %d runes, want the 60-rune cap", len(got))
+	}
+}

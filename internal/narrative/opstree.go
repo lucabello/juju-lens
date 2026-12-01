@@ -543,7 +543,8 @@ func ShortObserver(obs string) string {
 }
 
 // toolLabel is a hook tool call with its arguments, which the tap already
-// cut down to keys and byte sizes; status-set reads as the status it set.
+// cut down to keys and byte sizes; status-set reads as the status it set, in full: the message is
+// what an operator is looking for.
 func toolLabel(n *OpsNode) string {
 	a := n.Attrs
 	if n.Name == "status-set" && a["status"] != "" {
@@ -555,7 +556,7 @@ func toolLabel(n *OpsNode) string {
 		if a["message"] != "" {
 			s += fmt.Sprintf(" %q", a["message"])
 		}
-		return truncateRunes(s, 60)
+		return s
 	}
 	var args []string
 	_ = json.Unmarshal([]byte(a["args"]), &args)
