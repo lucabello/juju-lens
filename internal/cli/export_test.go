@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -77,9 +76,7 @@ func untar(t *testing.T, archive, dir string) []string {
 // and reads back as the same recording after it is extracted.
 func TestExportPacksARecordingThatReadsBack(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "my-capture")
-	if err := runSynth(context.Background(), synth.ScenarioOps, synthFlags{output: src, model: "default"}); err != nil {
-		t.Fatal(err)
-	}
+	synthRecordingAt(t, src, synth.ScenarioOps, "")
 	if err := os.WriteFile(filepath.Join(src, "recorder.log"), []byte("juju-lens: started\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

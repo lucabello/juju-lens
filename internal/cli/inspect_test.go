@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -22,11 +21,7 @@ import (
 // units, profiled, one errored and one retried.
 func opsRecording(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	if err := runSynth(context.Background(), synth.ScenarioOps, synthFlags{output: dir, model: "default"}); err != nil {
-		t.Fatalf("runSynth: %v", err)
-	}
-	return dir
+	return synthRecording(t, synth.ScenarioOps, "")
 }
 
 // runInspect runs `juju-lens inspect ...` and returns stdout and stderr.
@@ -241,10 +236,7 @@ func TestInspectProfileViews(t *testing.T) {
 // A hook without samples says why there is no profile, rather than printing
 // an empty table.
 func TestInspectProfileWithoutSamples(t *testing.T) {
-	dir := t.TempDir()
-	if err := runSynth(context.Background(), synth.ScenarioTrivial, synthFlags{output: dir, model: "default"}); err != nil {
-		t.Fatal(err)
-	}
+	dir := synthRecording(t, synth.ScenarioTrivial, "")
 	_, _, err := runInspect(t, "profile", dir)
 	if err == nil || !strings.Contains(err.Error(), "--attach unit") {
 		t.Fatalf("want an error pointing at --attach unit, got %v", err)
@@ -364,18 +356,21 @@ func TestInspectHintsAtTarForAPackedRecording(t *testing.T) {
 }
 
 // fixtureRecording copies a lab recording of the tap's records, which has no
-// manifest, and gives it one.
+// manifest, and gives it one and the index inspect would build.
 func fixtureRecording(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "recording", "testdata", "ops", name))); err != nil {
-		t.Fatal(err)
-	}
-	man := recording.New("juju-lens", "test", "", name)
-	man.Finalize(recording.EndReasonSynth)
-	if err := man.Save(dir); err != nil {
-		t.Fatal(err)
-	}
+	copyOfFixture(t, dir, "lab/"+name, func(dir string) error {
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "recording", "testdata", "ops", name))); err != nil {
+			return err
+		}
+		man := recording.New("juju-lens", "test", "", name)
+		man.Finalize(recording.EndReasonSynth)
+		if err := man.Save(dir); err != nil {
+			return err
+		}
+		return runIndex(dir, nil)
+	})
 	return dir
 }
 
@@ -427,10 +422,7 @@ func TestInspectMemoryNamesTheCodeThatTookIt(t *testing.T) {
 // A recording of the host side only has no memory readings; the error says
 // where they come from.
 func TestInspectMemoryWithoutUnitCapture(t *testing.T) {
-	dir := t.TempDir()
-	if err := runSynth(context.Background(), synth.ScenarioTrivial, synthFlags{output: dir, model: "default"}); err != nil {
-		t.Fatal(err)
-	}
+	dir := synthRecording(t, synth.ScenarioTrivial, "")
 	out, _, _ := runInspect(t, "events", dir, "--json", "--limit", "1")
 	var list inspect.EventList
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Events) == 0 {
@@ -494,10 +486,7 @@ func TestInspectTrace(t *testing.T) {
 }
 
 func TestInspectLogsFiltersAndCorrelates(t *testing.T) {
-	dir := t.TempDir()
-	if err := runSynth(context.Background(), synth.ScenarioTrivial, synthFlags{output: dir, model: "default"}); err != nil {
-		t.Fatal(err)
-	}
+	dir := synthRecording(t, synth.ScenarioTrivial, "")
 	logs := func(args ...string) inspect.LogList {
 		t.Helper()
 		out, _, err := runInspect(t, append([]string{"logs", dir, "--json"}, args...)...)
@@ -1072,10 +1061,7 @@ func TestParseWhen(t *testing.T) {
 }
 
 func TestInspectTimeOfDayBounds(t *testing.T) {
-	dir := t.TempDir()
-	if err := runSynth(context.Background(), synth.ScenarioTrivial, synthFlags{output: dir, model: "default", startTime: "2026-10-22T10:00:00Z"}); err != nil {
-		t.Fatal(err)
-	}
+	dir := synthRecording(t, synth.ScenarioTrivial, "2026-10-22T10:00:00Z")
 	logs := func(args ...string) inspect.LogList {
 		t.Helper()
 		out, _, err := runInspect(t, append([]string{"logs", dir, "--json", "--limit", "0"}, args...)...)
@@ -1402,10 +1388,7 @@ func TestInspectSummaryUnitStatus(t *testing.T) {
 func TestInspectSynthManifestTimes(t *testing.T) {
 	for _, sc := range []synth.Scenario{synth.ScenarioOps, synth.ScenarioTrivial} {
 		t.Run(string(sc), func(t *testing.T) {
-			dir := t.TempDir()
-			if err := runSynth(context.Background(), sc, synthFlags{output: dir, model: "default"}); err != nil {
-				t.Fatal(err)
-			}
+			dir := synthRecording(t, sc, "")
 			m, err := recording.Load(dir)
 			if err != nil {
 				t.Fatal(err)
